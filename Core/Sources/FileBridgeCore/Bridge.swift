@@ -28,6 +28,8 @@ extension Decision {
 /// so File-Bridge never sees an account. Every tool call goes through the gate.
 actor Bridge {
     static let port: UInt16 = 8765
+    /// For Linux inside the app, on 127.0.0.1 only.
+    static let localPort: UInt16 = 8766
     static let versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 
     private struct Session { var computer: UUID; var id: UUID; var used: Date }

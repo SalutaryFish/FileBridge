@@ -1,0 +1,193 @@
+import AppleArchive
+import Foundation
+import Observation
+import SwiftTerm
+import System
+import UIKit
+
+/// A link to show in the in-app browser.
+struct WebLink: Identifiable, Hashable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// Linux, running inside File-Bridge, and the one terminal attached to it.
+///
+/// The emulator can start only once per launch of the app, so this lives as long as the app does.
+@MainActor @Observable
+final class LinuxMachine {
+    enum State: Equatable { case off, unpacking, running, stopped(String) }
+
+    private(set) var state = State.off
+    /// Set when Linux asks to open a page, for example to sign in. The Terminal tab shows it.
+    var link: WebLink?
+    private(set) var lastLink: String?
+    var wanted: Bool {
+        get { UserDefaults.standard.bool(forKey: "linuxOn") }
+        set { UserDefaults.standard.set(newValue, forKey: "linuxOn") }
+    }
+
+    /// Created once and kept, so the screen and its scrollback survive switching tabs.
+    @ObservationIgnored let view: TerminalView
+    @ObservationIgnored private let keys = Keys()
+    @ObservationIgnored private var filter = TerminalFilter()
+    @ObservationIgnored private var buffer = [UInt8](repeating: 0, count: 65_536)
+    @ObservationIgnored let root = URL.applicationSupportDirectory.appending(path: "FileBridge/linux")
+    nonisolated(unsafe) private static weak var shared: LinuxMachine?
+
+    init() {
+        view = TerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        view.font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        view.nativeBackgroundColor = UIColor(red: 0.067, green: 0.067, blue: 0.082, alpha: 1)
+        view.nativeForegroundColor = UIColor(red: 0.91, green: 0.91, blue: 0.93, alpha: 1)
+        view.accessibilityIdentifier = "terminal"
+        keys.machine = self
+        view.terminalDelegate = keys
+        Self.shared = self
+    }
+
+    // MARK: Starting
+
+    func start(env extra: [String: String]) async {
+        guard state == .off else { return }
+        state = .unpacking
+        do { try await Self.unpack(into: root) } catch {
+            state = .stopped("Linux could not be set up. \(error.localizedDescription)")
+            return
+        }
+        fb_linux_set_callbacks({
+            DispatchQueue.main.async { MainActor.assumeIsolated { LinuxMachine.shared?.drain() } }
+        }, { code in
+            DispatchQueue.main.async { MainActor.assumeIsolated { LinuxMachine.shared?.ended(code) } }
+        })
+
+        // The first program never ends: when a shell closes, it starts another, and it waits out Ctrl-C.
+        let first = """
+            trap ':' INT QUIT TSTP HUP
+            while :; do
+                if [ -x /bin/bash ]; then /bin/bash -l; else /bin/sh -l; fi
+                printf '\\r\\n[The shell closed. Starting a new one.]\\r\\n'
+                sleep 1
+            done
+            """
+        var env = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "HOME": "/root", "LANG": "C.UTF-8",
+                   "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONMALLOC": "malloc"]
+        env.merge(extra) { $1 }
+        let argv: [CChar] = ["/bin/sh", "-c", first].flatMap { $0.utf8CString }
+        let envp: [CChar] = env.sorted { $0.key < $1.key }.flatMap { (k, v) -> ContiguousArray<CChar> in "\(k)=\(v)".utf8CString } + [0]
+        let rootPath = root.path
+        #if targetEnvironment(simulator)
+        let sockets: String? = nil
+        #else
+        let sockets: String? = NSTemporaryDirectory() + "ishsock"
+        #endif
+
+        // The emulator keeps per-thread state, so it starts on a thread of its own.
+        let err: Int32 = await withCheckedContinuation { done in
+            Thread.detachNewThread {
+                let r = argv.withUnsafeBufferPointer { a in
+                    envp.withUnsafeBufferPointer { e in
+                        if let sockets {
+                            return sockets.withCString { fb_linux_boot(rootPath, $0, a.baseAddress, 3, e.baseAddress) }
+                        }
+                        return fb_linux_boot(rootPath, nil, a.baseAddress, 3, e.baseAddress)
+                    }
+                }
+                done.resume(returning: r)
+            }
+        }
+        if err < 0 {
+            state = .stopped("Linux did not start (error \(-err)).")
+            return
+        }
+        state = .running
+        fb_linux_resize(Int32(view.getTerminal().cols), Int32(view.getTerminal().rows))
+    }
+
+    /// The Linux system ships packed inside the app. It is unpacked once, on first use.
+    nonisolated static func unpack(into root: URL) async throws {
+        let fm = FileManager.default
+        if fm.fileExists(atPath: root.appending(path: "meta.db").path) { return }
+        guard let archive = Bundle.main.url(forResource: "linux", withExtension: "aar") else {
+            throw GateError(.notFound, "This build of the app has no Linux system in it.")
+        }
+        try await Task.detached(priority: .userInitiated) {
+            let tmp = root.deletingLastPathComponent().appending(path: "linux-unpacking")
+            try? fm.removeItem(at: tmp)
+            try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
+            guard let file = ArchiveByteStream.fileStream(path: FilePath(archive.path), mode: .readOnly, options: [],
+                                                          permissions: FilePermissions(rawValue: 0o644)),
+                  let unzip = ArchiveByteStream.decompressionStream(readingFrom: file),
+                  let decode = ArchiveStream.decodeStream(readingFrom: unzip),
+                  let extract = ArchiveStream.extractStream(extractingTo: FilePath(tmp.path), flags: [.ignoreOperationNotPermitted]) else {
+                throw GateError(.ioFailed, "The Linux system in the app could not be opened.")
+            }
+            defer {
+                try? extract.close()
+                try? decode.close()
+                try? unzip.close()
+                try? file.close()
+            }
+            _ = try ArchiveStream.process(readingFrom: decode, writingTo: extract)
+            try? fm.removeItem(at: root)
+            try fm.moveItem(at: tmp, to: root)
+            var r = root, v = URLResourceValues()
+            v.isExcludedFromBackup = true
+            try? r.setResourceValues(v)
+        }.value
+    }
+
+    // MARK: Screen
+
+    private func drain() {
+        var fed = 0
+        while fed < 512 * 1024 {
+            let n = buffer.withUnsafeMutableBytes { fb_linux_read($0.baseAddress, $0.count) }
+            if n == 0 { return }
+            fed += n
+            let r = filter.push(Array(buffer[0..<n]))
+            if !r.pass.isEmpty { view.feed(byteArray: r.pass[...]) }
+            if let l = r.open.last, let u = URL(string: l) { link = WebLink(url: u) }
+            if filter.lastLink != lastLink { lastLink = filter.lastLink }
+        }
+        // More is waiting. Let the screen draw first.
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.drain() } }
+    }
+
+    private func ended(_ code: Int32) {
+        state = .stopped(code < 0 ? "Linux stopped because of an error. Close File-Bridge and open it again to restart it."
+                                  : "Linux stopped. Close File-Bridge and open it again to restart it.")
+    }
+
+    /// Types into the terminal, as if on the keyboard.
+    func type(_ text: String) {
+        let b = Array(text.utf8)
+        b.withUnsafeBytes { fb_linux_write($0.baseAddress, $0.count) }
+    }
+
+    func openLastLink() {
+        if let l = lastLink, let u = URL(string: l) { link = WebLink(url: u) }
+    }
+
+    /// Connects SwiftTerm to Linux: keys go in, size changes go along.
+    final class Keys: NSObject, TerminalViewDelegate {
+        weak var machine: LinuxMachine?
+        func send(source: TerminalView, data: ArraySlice<UInt8>) {
+            data.withUnsafeBytes { fb_linux_write($0.baseAddress, $0.count) }
+        }
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { fb_linux_resize(Int32(newCols), Int32(newRows)) }
+        func setTerminalTitle(source: TerminalView, title: String) {}
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+        func scrolled(source: TerminalView, position: Double) {}
+        func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+            guard TerminalFilter.isWeb(link), let u = URL(string: link) else { return }
+            MainActor.assumeIsolated { machine?.link = WebLink(url: u) }
+        }
+        func bell(source: TerminalView) {}
+        func clipboardCopy(source: TerminalView, content: Data) {
+            UIPasteboard.general.string = String(decoding: content, as: UTF8.self)
+        }
+        func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
+        func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+}

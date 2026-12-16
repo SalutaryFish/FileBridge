@@ -2,7 +2,7 @@
 
 An iPhone app that lets Claude Code, Codex or a built-in chat read and change the files you open to them. Every request passes one gate with your rules, a copy is kept before each change, and changes can wait for Face ID.
 
-Version 0.2. Needs iOS 18 or later and a Mac with a version of Xcode that supports your iPhone's iOS.
+Version 0.3. Needs iOS 18 or later and a Mac with a version of Xcode that supports your iPhone's iOS.
 
 ## Run it
 
@@ -30,6 +30,21 @@ Good to know:
 - A change that needs approval holds the call open for 45 seconds. After that the agent is told to ask again with the same arguments and gets your answer then.
 - 20 wrong codes stop the bridge. Remove a computer in Bridge to cut it off at once.
 - The Claude app on a phone and claude.ai cannot connect. They call from Anthropic's servers, which cannot reach your phone.
+
+## Linux on the phone
+
+The Terminal tab runs Alpine Linux inside File-Bridge, so Claude Code or Codex can run on the phone itself.
+
+1. Tap Start Linux. The first time it asks Face ID to let Linux connect, like a computer would.
+2. Type `install-claude` or `install-codex`, or use the Agents menu.
+3. Start the agent and sign in with your own plan. Sign-in pages open in a browser inside the app.
+
+The agents reach your places through File-Bridge on 127.0.0.1, so rules, approvals and undo apply as usual. Linux cannot see your places directly.
+
+- Linux runs under emulation, about 3 seconds to open Claude Code. JIT is not used.
+- It stops when iOS suspends the app, so keep File-Bridge on screen while an agent works.
+- Building needs an Apple silicon Mac with `brew install meson ninja libarchive`. The first build downloads the emulator and Alpine and takes a few minutes.
+- The emulator is GPLv3. See `Linux/NOTICE.md` before sharing the app.
 
 ## Getting around
 
@@ -66,6 +81,7 @@ Sign in with ChatGPT here uses OpenAI's open-source app flow. OpenAI offers that
 
 - `Core/Sources/FileBridgeCore`: the gate, rules, masking, merging, log, sign-in and the three API clients. No screens. Test with `swift test --package-path Core`.
 - `UITests`: a walk through the whole app, run by GitHub on every push with a script playing the computer.
+- `Linux`: builds the emulator and the Linux system, and the helpers inside it.
 - `App`: screens, Keychain, Face ID, the sign-in browser and folder picking.
 
 ## Rules worth knowing

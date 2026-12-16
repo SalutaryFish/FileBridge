@@ -23,3 +23,22 @@ for _ in range(8):
     if not t.startswith("WAITING"): break
 assert "Friday" in open(f"{D}/files/plan.txt").read(), "the file did not change"
 print("FILE CHANGED")
+
+# Linux inside the app reports back here.
+import http.server, threading
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("content-length") or 0)).decode(errors="replace")
+        name = self.path.strip("/")
+        print(f"LINUX {name}: {body[:600]}", flush=True)
+        open(f"{D}/linux-{name}", "w").write(body)
+        self.send_response(200); self.end_headers()
+server = http.server.ThreadingHTTPServer(("127.0.0.1", 9999), H)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+wait("linux-places", 1500)
+assert "files" in open(f"{D}/linux-places").read(), "Linux could not list the places"
+wait("linux-claude", 900)
+assert "Claude Code" in open(f"{D}/linux-claude").read(), "Claude Code did not run"
+print("LINUX OK")
+wait("finished", 300)

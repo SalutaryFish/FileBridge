@@ -15,7 +15,7 @@ struct LiveRun {
 
 @MainActor @Observable
 final class AppModel {
-    enum Tab: String, CaseIterable { case chat = "Chat", bridge = "Bridge", review = "Review", access = "Access", safety = "Safety" }
+    enum Tab: String, CaseIterable { case chat = "Chat", terminal = "Terminal", bridge = "Bridge", review = "Review", access = "Access", safety = "Safety" }
 
     /// One full screen. Accounts sits on top of the tabs but is a place like any other.
     enum Screen: Hashable { case tab(Tab), accounts }
@@ -56,7 +56,9 @@ final class AppModel {
     @ObservationIgnored private let web = WebTransport()
     @ObservationIgnored private let store: Accounts
     @ObservationIgnored private var gate: Gate?
+    let linux = LinuxMachine()
     @ObservationIgnored private var bridge: Bridge?
+    @ObservationIgnored private var localListener: BridgeListener?
     @ObservationIgnored private var listener: BridgeListener?
     @ObservationIgnored private var wantsBridge = false
     @ObservationIgnored private var login: ChatGPTLogin?
@@ -77,12 +79,15 @@ final class AppModel {
         if gate == nil { await load() }
         locked = false
         if wantsBridge { startBridge() }
+        if linux.state == .running { startLocal() }
     }
     /// iOS freezes the app soon after it leaves the screen, so the bridge closes cleanly and reopens after unlock.
     func lock() {
         locked = true
         drawer = 0
         stopListening()
+        localListener?.stop()
+        localListener = nil
     }
 
     // MARK: Getting around
@@ -414,6 +419,49 @@ final class AppModel {
         serving = false
         UIApplication.shared.isIdleTimerDisabled = false
     }
+    // MARK: Linux
+
+    private static let linuxName = "Linux on this iPhone"
+
+    func startLinux() async {
+        guard linux.state == .off else { return }
+        linux.wanted = true
+        var env: [String: String] = [:]
+        if let code = await linuxCode() {
+            startLocal()
+            env["FB_MCP_URL"] = "http://127.0.0.1:\(Bridge.localPort)/mcp"
+            env["FB_MCP_CODE"] = code
+        }
+        await linux.start(env: env)
+    }
+    /// Linux connects to File-Bridge like a computer would, so the same rules and approvals apply.
+    private func linuxCode() async -> String? {
+        guard let bridge else { return nil }
+        let known = await bridge.computers.first { $0.name == Self.linuxName }
+        if known != nil, let d = Keychain.get("linux-code") { return String(decoding: d, as: UTF8.self) }
+        do {
+            if let known { try await bridge.remove(known.id) }
+            let r = try await bridge.add(Self.linuxName)
+            try Keychain.set("linux-code", Data(r.code.utf8))
+            computers = await bridge.computers
+            await refresh()
+            return r.code
+        } catch {
+            notice = "Linux starts without your places. \(Self.words(error))"
+            return nil
+        }
+    }
+    private func startLocal() {
+        guard localListener == nil, let bridge else { return }
+        do {
+            let l = try BridgeListener(local: true, handle: { await bridge.handle($0) }, ended: { why in
+                Task { @MainActor [weak self] in self?.localListener = nil; self?.notice = why }
+            })
+            l.start()
+            localListener = l
+        } catch { notice = "Linux cannot reach your places. \(error.localizedDescription)" }
+    }
+
     func findAddresses() { addresses = LocalAddress.all() }
     func addComputer(_ name: String) async -> Bool {
         guard let bridge else { return false }

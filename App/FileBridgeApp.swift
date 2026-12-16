@@ -115,6 +115,7 @@ struct TabStrip: View {
     private func icon(_ t: AppModel.Tab) -> String {
         switch t {
         case .chat: "bubble.left.and.text.bubble.right"
+        case .terminal: "terminal"
         case .bridge: "laptopcomputer.and.iphone"
         case .review: "checklist"
         case .access: "folder.badge.gearshape"

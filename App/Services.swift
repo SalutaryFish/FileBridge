@@ -234,11 +234,17 @@ final class BridgeListener: @unchecked Sendable {
     private let handle: @Sendable (HTTPRequest) async -> HTTPResponse
     private let ended: @Sendable (String) -> Void
 
-    init(handle: @escaping @Sendable (HTTPRequest) async -> HTTPResponse, ended: @escaping @Sendable (String) -> Void) throws {
+    /// `local` listens on 127.0.0.1 only, for Linux running inside the app. Nothing else can reach it.
+    init(local: Bool = false, handle: @escaping @Sendable (HTTPRequest) async -> HTTPResponse, ended: @escaping @Sendable (String) -> Void) throws {
         let p = NWParameters.tcp
-        p.prohibitedInterfaceTypes = [.cellular]
         p.allowLocalEndpointReuse = true
-        listener = try NWListener(using: p, on: NWEndpoint.Port(rawValue: Bridge.port)!)
+        if local {
+            p.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: Bridge.localPort)!)
+            listener = try NWListener(using: p)
+        } else {
+            p.prohibitedInterfaceTypes = [.cellular]
+            listener = try NWListener(using: p, on: NWEndpoint.Port(rawValue: Bridge.port)!)
+        }
         self.handle = handle
         self.ended = ended
     }

@@ -67,15 +67,27 @@ final class WalkTests: XCTestCase {
         XCTAssertFalse(app.textFields["Search chats"].exists, "the list should have closed")
         XCTAssertFalse(app.debugDescription.contains("value: Find"), "the swipe pressed a button on its way")
         pull(0.8, 0.3, y: 0.935)
-        see(text("Bridge is on"), "Bridge after swiping the tab bar")
+        see(text("Run your agent on this phone"), "Terminal after swiping the tab bar")
         pull(0.01, 0.12)
-        see(text("Bridge is on"), "still Bridge after a short swipe")
+        see(text("Run your agent on this phone"), "still Terminal after a short swipe")
 
         // Half-typed text stays when you look at another tab.
         tab("Chat")
         let box = see(app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields["Ask about your files"], "message box")
         box.tap(); box.typeText("half a thought"); tab("Safety"); sleep(1); shot("11-safety"); tab("Chat")
         XCTAssertTrue(app.debugDescription.contains("half a thought")); shot("12-chat")
+
+        // Linux on the phone: reach File-Bridge from inside it, then install and run the real Claude Code.
+        tab("Terminal")
+        see(button("Start Linux"), "Start Linux").tap()
+        let term = see(app.descendants(matching: .any)["terminal"], "the terminal", 120)
+        sleep(15); shot("13-terminal")
+        term.tap(); sleep(2)
+        app.typeText("curl -s -H \"Authorization: Bearer $FB_MCP_CODE\" -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect\",\"arguments\":{}}}' \"$FB_MCP_URL\" | curl -s --data-binary @- http://127.0.0.1:9999/places\n")
+        app.typeText("install-claude && claude --version | curl -s --data-binary @- http://127.0.0.1:9999/claude\n")
+        for _ in 0..<60 where !FileManager.default.fileExists(atPath: "\(dir)/linux-claude") { sleep(5); shot("14-installing") }
+        sleep(2); shot("15-claude-installed")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: "\(dir)/linux-claude"), "Claude Code did not run in Linux")
         tell("finished", "1")
     }
 }

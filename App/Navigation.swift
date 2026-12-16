@@ -42,6 +42,7 @@ struct Screens: View {
         switch s {
         case .accounts: SignInView(firstRun: false)
         case .tab(.chat): ChatView()
+        case .tab(.terminal): TerminalTab()
         case .tab(.bridge): BridgeView()
         case .tab(.review): ReviewView()
         case .tab(.access): AccessView()

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Downloads a package from npm as its maker published it, and checks it.
+# usage: fb-download <npm package path, like @openai/codex/linux-arm64> <folder to unpack into>
+set -e
+meta=$(curl -fsSL "https://registry.npmjs.org/$1") || { echo "Could not reach npm. Check the internet connection."; exit 1; }
+url=$(printf '%s' "$meta" | grep -o '"tarball":"[^"]*"' | head -1 | cut -d'"' -f4)
+sum=$(printf '%s' "$meta" | grep -o '"shasum":"[^"]*"' | head -1 | cut -d'"' -f4)
+[ -n "$url" ] && [ -n "$sum" ] || { echo "npm did not describe $1."; exit 1; }
+mkdir -p "$2"
+echo "Downloading $(basename "$url")"
+curl -fL --progress-bar -o "$2/package.tgz" "$url"
+echo "$sum  $2/package.tgz" | sha1sum -c - >/dev/null || { echo "The download was damaged. Try again."; exit 1; }
+tar xzf "$2/package.tgz" -C "$2"

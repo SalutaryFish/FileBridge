@@ -1,0 +1,6 @@
+#!/bin/sh
+# Opens a link in File-Bridge's browser. Sign-in pages for Claude Code and Codex come through here.
+for t in /dev/console /dev/tty; do
+    printf '\033]7777;open;%s\007' "$1" 2>/dev/null > "$t" && exit 0
+done
+printf '\033]7777;open;%s\007' "$1"

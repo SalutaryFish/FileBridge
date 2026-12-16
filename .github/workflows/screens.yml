@@ -6,7 +6,7 @@ permissions:
 jobs:
   walk:
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - name: Start the Simulator
@@ -19,11 +19,17 @@ jobs:
           xcrun simctl spawn "$DEV" notifyutil -p com.apple.BiometricKit.enrollmentChanged
           mkdir -p /tmp/fb/shots /tmp/fb/files
           printf 'Launch on Monday\nSend invites\nBook the room\n' > /tmp/fb/files/plan.txt
+      - name: Tools for Linux
+        run: brew install meson ninja libarchive 2>&1 | tail -1
+      - uses: actions/cache@v4
+        with:
+          path: Linux/.cache
+          key: linux-${{ hashFiles('Linux/build.sh', 'Linux/patch.sh', 'Linux/rootfs/**') }}
       - name: Build
         run: |
           set -o pipefail
           xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -destination "id=$DEV" -derivedDataPath build \
-            CODE_SIGN_IDENTITY=- build-for-testing 2>&1 | tee build.log | grep -E "error:|\*\*"
+            CODE_SIGN_IDENTITY=- build-for-testing 2>&1 | tee build.log | grep -E "error:|\*\*|File-Bridge Linux|Undefined symbols"
           # A first launch on a cold Simulator can take minutes. Get it over with here.
           xcrun simctl install "$DEV" build/Build/Products/Debug-iphonesimulator/FileBridge.app
           time xcrun simctl launch "$DEV" com.example.filebridge; sleep 20
@@ -42,7 +48,7 @@ jobs:
             [ -z "$OK" ] && grep -q "Failed to launch" walk.log || break
           done
           kill $FACE; echo "--- computer"; cat /tmp/fb/computer.log; cat /tmp/fb/files/plan.txt
-          [ -n "$OK" ] && grep -q "FILE CHANGED" /tmp/fb/computer.log
+          [ -n "$OK" ] && grep -q "FILE CHANGED" /tmp/fb/computer.log && grep -q "LINUX OK" /tmp/fb/computer.log
       - uses: actions/upload-artifact@v4
         if: success() || failure()
         with:
