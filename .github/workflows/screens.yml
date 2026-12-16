@@ -20,7 +20,7 @@ jobs:
           mkdir -p /tmp/fb/shots /tmp/fb/files
           printf 'Launch on Monday\nSend invites\nBook the room\n' > /tmp/fb/files/plan.txt
       - name: Tools for Linux
-        run: brew install meson ninja libarchive 2>&1 | tail -1
+        run: brew install meson ninja libarchive lld llvm 2>&1 | tail -1
       - uses: actions/cache@v4
         with:
           path: Linux/.cache

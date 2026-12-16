@@ -43,7 +43,7 @@ The agents reach your places through File-Bridge on 127.0.0.1, so rules, approva
 
 - Linux runs under emulation, about 3 seconds to open Claude Code. JIT is not used.
 - It stops when iOS suspends the app, so keep File-Bridge on screen while an agent works.
-- Building needs an Apple silicon Mac with `brew install meson ninja libarchive`. The first build downloads the emulator and Alpine and takes a few minutes.
+- Building needs an Apple silicon Mac with `brew install meson ninja libarchive lld llvm`. The first build downloads the emulator and Alpine and takes a few minutes.
 - The emulator is GPLv3. See `Linux/NOTICE.md` before sharing the app.
 
 ## Getting around

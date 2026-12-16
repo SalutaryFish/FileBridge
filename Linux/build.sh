@@ -1,8 +1,8 @@
 #!/bin/bash
 # Builds the Linux emulator for iOS and the small Linux system that File-Bridge ships with.
 #
-# Xcode runs this before compiling the app. It needs git, curl, meson, ninja and libarchive
-# (brew install meson ninja libarchive, or nix develop) and an Apple silicon Mac, because making
+# Xcode runs this before compiling the app. It needs git, curl, meson, ninja and libarchive, lld
+# (brew install meson ninja libarchive lld llvm, or nix develop) and an Apple silicon Mac, because making
 # the Linux system runs the emulator on the Mac.
 #
 # The emulator is iSH with an ARM64 guest, from OpenMinis/ish-arm64 (GPLv3). patch.sh lists the
@@ -10,6 +10,9 @@
 # Linux/.cache, which git ignores.
 set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
+
+# The emulator links a small piece of itself for Linux, which needs LLVM's linker.
+for f in lld llvm; do p="$(brew --prefix $f 2>/dev/null)/bin"; [ -d "$p" ] && PATH="$p:$PATH"; done
 
 here="$(cd "$(dirname "$0")" && pwd)"
 ISH_REPO=https://github.com/OpenMinis/ish-arm64
@@ -28,8 +31,8 @@ say() { echo "File-Bridge Linux: $*"; }
 # Quiet when it works, the last part of the log when it does not.
 quiet() { local log; log="$(mktemp)"; if ! "$@" > "$log" 2>&1; then grep -E "error|FAILED" "$log" | head -40; tail -40 "$log"; rm -f "$log"; exit 1; fi; rm -f "$log"; }
 hash_of() { cat "$@" | shasum -a 256 | cut -c1-16; }
-for tool in git curl meson ninja; do
-    command -v $tool >/dev/null || { echo "error: $tool is missing. Run: brew install meson ninja libarchive" >&2; exit 1; }
+for tool in git curl meson ninja ld.lld; do
+    command -v $tool >/dev/null || { echo "error: $tool is missing. Run: brew install meson ninja libarchive lld llvm" >&2; exit 1; }
 done
 
 # 1. The emulator's source, at a fixed commit, with our changes.
