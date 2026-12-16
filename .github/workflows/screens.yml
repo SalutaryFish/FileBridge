@@ -1,0 +1,46 @@
+# Opens the app in the iPhone Simulator and keeps pictures of it. Run it by hand from Actions.
+name: Screens
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/screens.yml']
+permissions:
+  contents: read
+jobs:
+  screens:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      ID: com.example.filebridge
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build for the Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -3
+      - name: Open it
+        run: |
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 17 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}" || true)
+          [ -n "$DEV" ] || DEV=$(xcrun simctl list devices available | grep iPhone | head -1 | grep -oE "[0-9A-F-]{36}")
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
+          # Same as Features, Face ID, Enrolled and Matching Face in the Simulator's menu.
+          face() { xcrun simctl spawn "$DEV" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; }
+          xcrun simctl spawn "$DEV" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
+          xcrun simctl spawn "$DEV" notifyutil -p com.apple.BiometricKit.enrollmentChanged
+          xcrun simctl install "$DEV" build/Build/Products/Debug-iphonesimulator/FileBridge.app
+          mkdir shots
+          shot() { xcrun simctl io "$DEV" screenshot "shots/$1.png"; }
+          open() { xcrun simctl terminate "$DEV" $ID || true; xcrun simctl launch "$DEV" $ID "$@"; sleep 8; }
+          xcrun simctl ui "$DEV" appearance dark
+          open; shot 1-locked
+          face; sleep 5; shot 2-sign-in-dark
+          open -setupDone YES; face; sleep 5; shot 3-chat-dark
+          xcrun simctl ui "$DEV" appearance light; sleep 3; shot 4-chat-light
+          xcrun simctl spawn "$DEV" launchctl list | grep -i filebridge || echo "NOT RUNNING"
+          ls ~/Library/Logs/DiagnosticReports | grep -i filebridge && cat ~/Library/Logs/DiagnosticReports/FileBridge* | head -80 || true
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: screens
+          path: shots
