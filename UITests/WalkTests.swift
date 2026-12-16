@@ -80,7 +80,7 @@ final class WalkTests: XCTestCase {
         // Linux on the phone: reach File-Bridge from inside it, then install and run the real Claude Code.
         tab("Terminal")
         see(button("Start Linux"), "Start Linux").tap()
-        let term = see(app.descendants(matching: .any)["terminal"], "the terminal", 120)
+        let term = see(app.descendants(matching: .any).matching(identifier: "terminal").firstMatch, "the terminal", 120)
         sleep(15); shot("13-terminal")
         term.tap(); sleep(2)
         app.typeText("curl -s -H \"Authorization: Bearer $FB_MCP_CODE\" -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect\",\"arguments\":{}}}' \"$FB_MCP_URL\" | curl -s --data-binary @- http://127.0.0.1:9999/places\n")
