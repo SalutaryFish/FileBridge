@@ -1,4 +1,5 @@
-# Builds the app on one of GitHub's Macs, so you can find compile errors without owning a Mac.
+# Tests the core, then builds the app on one of GitHub's Macs.
+# The .ipa it produces is unsigned: sign it with your own Apple ID before installing.
 name: Build
 on: [push, workflow_dispatch]
 permissions:
@@ -6,9 +7,29 @@ permissions:
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Versions
+        run: xcodebuild -version && swift --version
+      - name: Build for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+      - name: Show errors
+        if: failure()
+        run: |
+          grep -E "error:" build.log | sort -u | head -100 || true
+      - name: Package
+        run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/FileBridge.app Payload/
+          zip -qry FileBridge-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FileBridge-unsigned
+          path: FileBridge-unsigned.ipa
       - name: Test the core
+        if: success() || failure()
         run: swift test --package-path Core
-      - name: Build for the simulator
-        run: xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

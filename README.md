@@ -12,7 +12,7 @@ Version 0.1. Needs iOS 18 or later and a Mac with a version of Xcode that suppor
 
 With a free Apple ID the app stops opening after 7 days and has to be run from Xcode again.
 
-No Mac? Put this folder in a GitHub repository. The included workflow builds it on one of GitHub's Macs and shows any errors. Installing on a phone still needs signing, through a Mac or a paid Apple developer account.
+No Mac? The GitHub workflow builds the app on one of GitHub's Macs on every push. Open the run under Actions and download `FileBridge-unsigned`. Sign the .ipa inside with your own Apple ID in a sideloading tool, then install it.
 
 ## Reading any file
 
