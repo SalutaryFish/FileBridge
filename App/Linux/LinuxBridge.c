@@ -6,7 +6,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <execinfo.h>
+#endif
 #ifdef __APPLE__
 #include <arpa/inet.h>
 #include <dispatch/dispatch.h>
@@ -196,6 +202,51 @@ static void memory_watch(void) {}
 static void write_resolv_conf(void) {}
 #endif
 
+// MARK: Log
+
+static int log_fd = -1;
+
+static void log_text(const char *s) {
+    if (log_fd >= 0) write(log_fd, s, strlen(s));
+}
+
+/// Writes what it can about a crash, then lets it happen as it would have.
+static void on_crash(int sig, siginfo_t *info, void *context) {
+    char line[160];
+    unsigned long pc = 0;
+#if defined(__APPLE__) && defined(__arm64__)
+    pc = (unsigned long) ((ucontext_t *) context)->uc_mcontext->__ss.__pc;
+#else
+    (void) context;
+#endif
+    snprintf(line, sizeof(line), "\nCRASH: signal %d at address %p, pc 0x%lx\n", sig, info ? info->si_addr : NULL, pc);
+    log_text(line);
+#ifdef __APPLE__
+    void *frames[64];
+    int n = backtrace(frames, 64);
+    backtrace_symbols_fd(frames, n, log_fd);
+#endif
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
+void fb_linux_log_open(const char *path) {
+    log_fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (log_fd < 0) return;
+    dup2(log_fd, STDERR_FILENO);
+    setvbuf(stderr, NULL, _IONBF, 0);
+    // The emulator may put its own handlers on some of these later. Those then take over.
+    int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGFPE, SIGTRAP, SIGSYS};
+    for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); i++) {
+        struct sigaction sa = {0};
+        sa.sa_sigaction = on_crash;
+        sa.sa_flags = SA_SIGINFO | SA_ONSTACK;
+        sigaction(sigs[i], &sa, NULL);
+    }
+}
+
+#define STEP(s) fprintf(stderr, "boot: %s\n", s)
+
 // MARK: Start
 
 static void when_exited(struct task *task, int code) {
@@ -219,15 +270,19 @@ int fb_linux_boot(const char *root, const char *socket_dir, const char *argv, si
     if (atomic_exchange(&started, true))
         return _EBUSY;
 
+    STEP("memory");
     memory_watch();
     char data[4096];
     snprintf(data, sizeof(data), "%s/data", root);
+    STEP("mounting the Linux files");
     int err = mount_root(&fakefs, data);
     if (err < 0)
         return err;
+    STEP("first process");
     err = become_first_process();
     if (err < 0)
         return err;
+    STEP("devices");
 
     // Each of these does nothing if the node is already there.
     for (int i = 1; i <= 7; i++) {
@@ -247,6 +302,7 @@ int fb_linux_boot(const char *root, const char *socket_dir, const char *argv, si
     generic_setattrat(AT_PWD, "/", (struct attr) {.type = attr_mode, .mode = 0755}, false);
     do_mount(&procfs, "proc", "/proc", "", 0);
     do_mount(&devptsfs, "devpts", "/dev/pts", "", 0);
+    STEP("dns");
     write_resolv_conf();
 
     exit_hook = when_exited;
@@ -256,11 +312,14 @@ int fb_linux_boot(const char *root, const char *socket_dir, const char *argv, si
 
     tty_drivers[TTY_CONSOLE_MAJOR] = &fb_console_driver;
     set_console_device(TTY_CONSOLE_MAJOR, 1);
+    STEP("terminal");
     err = create_stdio("/dev/console", TTY_CONSOLE_MAJOR, 1);
     if (err < 0)
         return err;
+    STEP("starting /bin/sh");
     err = do_execve("/bin/sh", argc, argv, envp);
     if (err < 0)
         return err;
+    STEP("running");
     return task_start(current);
 }

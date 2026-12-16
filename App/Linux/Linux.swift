@@ -1,5 +1,6 @@
 import AppleArchive
 import Foundation
+import os
 import Observation
 import SwiftTerm
 import System
@@ -22,9 +23,17 @@ final class LinuxMachine {
     /// Set when Linux asks to open a page, for example to sign in. The Terminal tab shows it.
     var link: WebLink?
     private(set) var lastLink: String?
+    /// Set while Linux starts. Still set on the next launch means starting it closed the app.
+    private var starting: Bool {
+        get { UserDefaults.standard.bool(forKey: "linuxStarting") }
+        set { UserDefaults.standard.set(newValue, forKey: "linuxStarting") }
+    }
+    /// Linux took the app down last time, so it does not start again by itself.
+    private(set) var crashed = false
+    var log: URL { root.deletingLastPathComponent().appending(path: "linux-log.txt") }
     var wanted: Bool {
-        get { UserDefaults.standard.bool(forKey: "linuxOn") }
-        set { UserDefaults.standard.set(newValue, forKey: "linuxOn") }
+        get { UserDefaults.standard.bool(forKey: "linuxAutoStart") }
+        set { UserDefaults.standard.set(newValue, forKey: "linuxAutoStart") }
     }
 
     /// Created once and kept, so the screen and its scrollback survive switching tabs.
@@ -44,14 +53,42 @@ final class LinuxMachine {
         keys.machine = self
         view.terminalDelegate = keys
         Self.shared = self
+        if starting {
+            crashed = true
+            starting = false
+            wanted = false
+        }
+    }
+
+    /// Deletes Linux and everything installed in it. It is set up again from the app on next start.
+    func reset() throws {
+        try? FileManager.default.removeItem(at: root)
+        crashed = false
+    }
+
+    private func openLog() {
+        let fm = FileManager.default
+        try? fm.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let size = try? fm.attributesOfItem(atPath: log.path)[.size] as? Int, size > 1_000_000 { try? fm.removeItem(at: log) }
+        let d = UIDevice.current
+        let header = "\n=== \(Date().formatted(.iso8601)) File-Bridge \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "?"), "
+            + "\(d.systemName) \(d.systemVersion), \(ProcessInfo.processInfo.physicalMemory / 1_048_576) MB, "
+            + "\(os_proc_available_memory() / 1_048_576) MB free for the app\n"
+        if !fm.fileExists(atPath: log.path) { fm.createFile(atPath: log.path, contents: nil) }
+        if let h = try? FileHandle(forWritingTo: log) { h.seekToEndOfFile(); h.write(Data(header.utf8)); try? h.close() }
+        fb_linux_log_open(log.path)
     }
 
     // MARK: Starting
 
     func start(env extra: [String: String]) async {
         guard state == .off else { return }
+        crashed = false
         state = .unpacking
+        openLog()
+        starting = true
         do { try await Self.unpack(into: root) } catch {
+            starting = false
             state = .stopped("Linux could not be set up. \(error.localizedDescription)")
             return
         }
@@ -97,10 +134,14 @@ final class LinuxMachine {
             }
         }
         if err < 0 {
+            starting = false
             state = .stopped("Linux did not start (error \(-err)).")
             return
         }
         state = .running
+        wanted = true
+        // Still running after half a minute counts as started.
+        Task { try? await Task.sleep(nanoseconds: 30_000_000_000); if self.state == .running { self.starting = false } }
         // The screen may have reported its size before Linux was there to hear it.
         fb_linux_resize(Int32(keys.cols), Int32(keys.rows))
     }

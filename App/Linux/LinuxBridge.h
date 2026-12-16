@@ -7,6 +7,9 @@
 /// negative Linux error number.
 int fb_linux_boot(const char *root, const char *socket_dir, const char *argv, size_t argc, const char *envp);
 
+/// Sends the app's error output, and a note on any crash, to this file. Call before starting.
+void fb_linux_log_open(const char *path);
+
 /// Called on any thread when there is output to read, or when Linux stopped.
 void fb_linux_set_callbacks(void (*ready)(void), void (*stopped)(int code));
 

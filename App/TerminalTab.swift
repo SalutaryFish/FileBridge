@@ -12,7 +12,7 @@ struct TerminalTab: View {
         VStack(spacing: 0) {
             PageTitle(title: "Terminal", detail: detail(m.state))
             switch m.state {
-            case .off: welcome
+            case .off: if m.crashed { crashed(m) } else { welcome }
             case .unpacking:
                 VStack(spacing: 12) {
                     Spacer()
@@ -28,14 +28,18 @@ struct TerminalTab: View {
                     .padding(.horizontal, 8)
                 tools(m)
             case .stopped(let why):
-                Text(why).font(.subheadline).foregroundStyle(C.bad).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(why).font(.subheadline).foregroundStyle(C.bad)
+                    ShareLink(item: m.log) { Label("Share the Linux log", systemImage: "square.and.arrow.up") }.buttonStyle(QuietButton())
+                }
+                .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
         .sheet(item: Binding(get: { app.linux.link }, set: { app.linux.link = $0 })) { l in
             Browser(url: l.url).ignoresSafeArea()
         }
         .onAppear {
-            if m.wanted, m.state == .off { Task { await app.startLinux() } }
+            if m.wanted, !m.crashed, m.state == .off { Task { await app.startLinux() } }
         }
     }
 
@@ -45,6 +49,22 @@ struct TerminalTab: View {
         case .unpacking: "Setting up"
         case .running: "Alpine Linux, running on this iPhone"
         case .stopped: "Stopped"
+        }
+    }
+
+    private func crashed(_ m: LinuxMachine) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Linux closed the app").font(.title2.weight(.semibold)).foregroundStyle(C.ink)
+                Text("The last time Linux started, File-Bridge closed. It will not start again on its own. The log says how far it got.")
+                    .font(.subheadline).foregroundStyle(C.dim)
+                ShareLink(item: m.log) { Label("Share the Linux log", systemImage: "square.and.arrow.up") }.buttonStyle(PrimaryButton())
+                Button { Task { await app.startLinux() } } label: { Label("Try again", systemImage: "arrow.clockwise") }.buttonStyle(QuietButton())
+                Button { try? m.reset(); Task { await app.startLinux() } } label: { Label("Set Linux up again and start", systemImage: "trash") }
+                    .buttonStyle(QuietButton(tint: C.bad))
+                Text("Setting it up again deletes everything installed in Linux, such as Claude Code and its sign-in.").font(.footnote).foregroundStyle(C.faint)
+            }
+            .padding(16)
         }
     }
 

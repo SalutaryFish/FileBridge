@@ -425,7 +425,6 @@ final class AppModel {
 
     func startLinux() async {
         guard linux.state == .off else { return }
-        linux.wanted = true
         var env: [String: String] = [:]
         if let code = await linuxCode() {
             startLocal()
