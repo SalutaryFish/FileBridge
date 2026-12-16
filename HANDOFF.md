@@ -3,30 +3,30 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-16, after building version 0.3.2 (build 6) on the owner's WSM Mac.
+Last updated: 2026-12-16, after building version 0.3.3 (build 7) on the owner's WSM Mac.
 
 ## Status right now
 
-- **Version 0.3.1** (build 5) is the newest app the owner has on the iPhone. Chat, Bridge,
+- **Version 0.3.2** (build 6) is the newest app the owner has run on the iPhone. Chat, Bridge,
   Review, Access, Safety work in the Simulator. Linux boots to a shell prompt in the Simulator.
-- **Starting Linux crashed the app on the owner's real iPhone (0.3 and 0.3.1). Cause found** from
-  the log 0.3.1 kept: `Linux.swift` passed the first program's arguments without the extra zero
-  byte the emulator checks for (`args_size` in `kernel/exec.c`), so it read past the end.
-- **0.3.2** fixes that and is built, not yet tried on the iPhone. It also shortens the socket
-  file prefix, because the iPhone's temporary path left room for only one digit of socket number.
+- **Starting Linux works on the owner's iPhone since 0.3.2.** Their log reaches `boot: running`.
+  0.3 and 0.3.1 crashed because the first program's arguments lacked a final zero byte.
+- **Tapping the terminal crashed 0.3.2.** The terminal view was made in `LinuxMachine.init`, while
+  the app was still launching, so its touch handlers had no helper from iOS and the first tap
+  threw in `-[UIGestureRecognizer _delayTouchesForEvent:inPhase:]`. **0.3.3** makes the view on
+  first use. The same tap test crashed before the fix and passes after it, in the iOS 26.5
+  Simulator with the real Linux. Not yet tried on the iPhone.
 - Since 0.3.1 Linux does not restart by itself after a crash, the Terminal tab offers Try again,
   Set up again and Share the log, and a log is kept at
   `Application Support/FileBridge/linux-log.txt` with each start-up step and any crash.
-- **GitHub Actions is blocked.** Runs fail at once with: "The job was not started because recent
-  account payments have failed or your spending limit needs to be increased." The repo is
-  private, so macOS minutes count ten times. The owner must raise the limit or make the repo
-  public. Do not try to work around it.
-- Waiting on the owner for: whether Linux starts in 0.3.2 (if not, the new log), and the billing fix.
+- **GitHub Actions works again.** The owner made the repo public on 2026-12-16. Write nothing here
+  or in commits that should not be read by everyone.
+- Waiting on the owner for: whether tapping and typing in the terminal work in 0.3.3 (if not, the log).
 
 ## Next steps
 
-1. Once GitHub builds run again: re-run Build and Walk. Until then, build on the WSM Mac (below).
-2. Confirm on the iPhone that Linux starts in 0.3.2. If not, read the newest part of `linux-log.txt`.
+1. Confirm on the iPhone that the terminal can be tapped and typed in with 0.3.3.
+2. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder) once that is confirmed.
 3. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
    server from inside Linux, then runs `install-claude` and `claude --version`.
 4. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
@@ -43,7 +43,7 @@ Last updated: 2026-12-16, after building version 0.3.2 (build 6) on the owner's 
   themes. Amber, green and red only for status. They tired of an earlier pine green.
 - Use made-up app names in examples (Inkwell, Daybook, Fieldnotes, Postmark, Loom).
 - Ask before pushing to any repo other than this one. They once stopped a push to TubeTweak.
-- GitHub: `SalutaryFish/FileBridge`, private, branch `main`. `linux-test` is a throwaway
+- GitHub: `SalutaryFish/FileBridge`, public, branch `main`. `linux-test` is a throwaway
   experiment branch and can be deleted.
 
 ## What the app is
@@ -119,6 +119,11 @@ tries to get around iOS. Picked folders work everywhere.
   needs `CC=/usr/bin/clang`, or it picks Homebrew's clang, which cannot find the macOS SDK.
 - Meson prints "ERROR" in capitals. A failing grep under `set -o pipefail` hid every message once.
 - GitHub sometimes never starts macOS jobs ("not acquired by a runner"). Re-run them.
+- Make no UIKit view with touch handlers before the app has launched. `AppModel` is created in the
+  SwiftUI `App`, which is too early.
+- XCUITest waits 60 seconds around each touch while the terminal's cursor blinks. It is not a hang,
+  but it makes the Walk test slow.
+- GitHub's `xcode-27` runner has iOS 27 Simulators. `macos-latest` stops at iOS 26.5.
 - Swipes: a window-level UIPanGestureRecognizer (`App/Swipe.swift`) is the only way that took
   the touch away from buttons it passed over. SwiftUI gestures pressed them.
 - XCUITest: give the terminal a lookup that picks `.firstMatch`; two elements share its name.
@@ -151,6 +156,8 @@ tries to get around iOS. Picked folders work everywhere.
 
 ## Log
 
+- **2026-12-16, 0.3.3**: fixed the crash when tapping the terminal. Repo made public. Built on the
+  WSM Mac, not yet tried on the iPhone.
 - **2026-12-16, 0.3.2**: fixed the crash when starting Linux (missing final zero after the
   arguments), shorter socket paths. Built on the WSM Mac, not yet tried on the iPhone.
 - **2026-12-16, 0.3.1 built** on the owner's WSM Mac: version set to 0.3.1 (5), `build.sh` no
