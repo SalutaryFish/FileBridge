@@ -14,6 +14,7 @@ jobs:
           export PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig PATH=$(brew --prefix lld)/bin:$(brew --prefix llvm)/bin:$PATH
           git init -q ish && cd ish && git remote add o https://github.com/OpenMinis/ish-arm64 && git fetch -q --depth 1 o 8a61cd5d3a6e226d6a56cfd556123b8658225f69 && git checkout -q FETCH_HEAD
           git submodule update --init --depth 1 deps/libapps deps/libarchive || true
+          perl -pi -e 's/strcpy\(uts->hostname, hostname\)/snprintf(uts->hostname, sizeof(uts->hostname), "%s", hostname)/' kernel/uname.c; grep -n 'uts->hostname' kernel/uname.c
           CC=/usr/bin/clang meson setup b -Dguest_arch=arm64 -Djit=true --buildtype=release | tail -8
           ninja -C b 2>&1 | tail -8; ls -la b/ish b/tools/fakefsify
           sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
