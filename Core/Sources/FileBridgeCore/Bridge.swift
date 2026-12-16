@@ -142,7 +142,7 @@ actor Bridge {
         switch (r.method, r.path) {
         case ("GET", "/"):
             return HTTPResponse(status: 200, headers: ["Content-Type": "text/html; charset=utf-8",
-                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'; form-action 'none'",
+                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'",
                 "Referrer-Policy": "no-referrer"], body: Data(SetupPage.html.utf8))
         case ("POST", "/mcp"), ("DELETE", "/mcp"): break
         case (_, "/mcp"): return HTTPResponse(status: 405, headers: ["Allow": "POST, DELETE"])
@@ -293,7 +293,7 @@ actor Bridge {
 
 enum Setup {
     static func claude(_ host: String, _ code: String) -> String {
-        "claude mcp add --transport http --scope user filebridge http://\(host)/mcp --header \"Authorization: Bearer \(code)\""
+        "claude mcp remove --scope user filebridge; claude mcp add --transport http --scope user filebridge http://\(host)/mcp --header \"Authorization: Bearer \(code)\""
     }
     static func codex(_ host: String, _ code: String) -> String {
         "[mcp_servers.filebridge]\nurl = \"http://\(host)/mcp\"\nhttp_headers = { Authorization = \"Bearer \(code)\" }"
@@ -301,7 +301,7 @@ enum Setup {
 }
 
 /// Opened in the computer's browser, so nobody has to type the long command. It holds nothing private:
-/// the code is typed in by hand and never leaves the page.
+/// the code is typed in by hand and checked with the phone before any command is shown.
 enum SetupPage {
     static let html = """
     <!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Connect to File-Bridge</title>
@@ -315,11 +315,16 @@ enum SetupPage {
     button{font:600 15px system-ui;background:var(--i);color:var(--o);border:0;border-radius:10px;padding:10px 16px;cursor:pointer}</style>
     <main><h1>Connect this computer</h1><p>Type the code shown on your phone.</p>
     <input id=c autocomplete=off spellcheck=false maxlength=14 placeholder="XXXX-XXXX-XXXX" aria-label="Code from your phone">
-    <div id=r hidden><h2>Claude Code</h2><p>Run this in a terminal, then start Claude Code.</p><pre id=a></pre><button data-c=a>Copy</button>
-    <h2>Codex</h2><p>Add this to the end of <code>~/.codex/config.toml</code>, then restart Codex.</p><pre id=b></pre><button data-c=b>Copy</button></div></main>
-    <script>const $=i=>document.getElementById(i),q='"';$('c').oninput=e=>{const v=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),
-    k=(v.match(/.{1,4}/g)||[]).join('-');e.target.value=k;$('r').hidden=v.length<12;const u='http://'+location.host+'/mcp';
-    $('a').textContent='claude mcp add --transport http --scope user filebridge '+u+' --header '+q+'Authorization: Bearer '+k+q;
+    <p id=m role=status></p><div id=r hidden><h2>Claude Code</h2><p>Run this in a terminal, then restart Claude Code. If it says there was nothing to remove, that is fine.</p><pre id=a></pre><button data-c=a>Copy</button>
+    <h2>Codex</h2><p>Add this to the end of <code>~/.codex/config.toml</code>, replacing any older filebridge lines, then restart Codex.</p><pre id=b></pre><button data-c=b>Copy</button></div></main>
+    <script>const $=i=>document.getElementById(i),q='"';let n=0;async function check(k){const me=++n;$('m').textContent='Checking with your phone';let t='';
+    try{const a=await fetch('/mcp',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+k},body:'{"jsonrpc":"2.0","id":1,"method":"ping"}'});
+    t=a.ok?'':a.status==429?'Too many wrong codes. Stop and start the bridge on the phone, then try again.':'That code does not match. Check it on the phone, or add the computer again for a new one.'}
+    catch(e){t='The phone did not answer. Keep File-Bridge open on screen with the bridge on, then type the code again.'}
+    if(me!=n)return;$('m').textContent=t||'The code works.';$('r').hidden=!!t}
+    $('c').oninput=e=>{const v=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,12),
+    k=(v.match(/.{1,4}/g)||[]).join('-');n++;e.target.value=k;$('r').hidden=true;$('m').textContent=/[01OILU]/.test(v)?'Codes never use 0, O, 1, I, L or U. Look at the phone again.':'';if(v.length==12&&!$('m').textContent)check(k);const u='http://'+location.host+'/mcp';
+    $('a').textContent='claude mcp remove --scope user filebridge; claude mcp add --transport http --scope user filebridge '+u+' --header '+q+'Authorization: Bearer '+k+q;
     $('b').textContent='[mcp_servers.filebridge]\\nurl = '+q+u+q+'\\nhttp_headers = { Authorization = '+q+'Bearer '+k+q+' }'};
     document.onclick=e=>{const i=e.target.dataset&&e.target.dataset.c;if(!i)return;const s=getSelection(),g=document.createRange();g.selectNodeContents($(i));
     s.removeAllRanges();s.addRange(g);document.execCommand('copy');e.target.textContent='Copied';setTimeout(()=>e.target.textContent='Copy',1500)}</script></html>
