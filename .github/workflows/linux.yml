@@ -1,0 +1,32 @@
+name: Linux test
+on: [push]
+permissions: {contents: read}
+jobs:
+  run:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false}
+      - name: Build the emulator
+        run: |
+          brew install ninja meson libarchive lld llvm coreutils 2>&1 | tail -1
+          export PKG_CONFIG_PATH=$(brew --prefix libarchive)/lib/pkgconfig PATH=$(brew --prefix lld)/bin:$(brew --prefix llvm)/bin:$PATH
+          git init -q ish && cd ish && git remote add o https://github.com/OpenMinis/ish-arm64 && git fetch -q --depth 1 o 8a61cd5d3a6e226d6a56cfd556123b8658225f69 && git checkout -q FETCH_HEAD
+          git submodule update --init --depth 1 deps/libapps deps/libarchive || true
+          CC=/usr/bin/clang meson setup b -Dguest_arch=arm64 -Djit=true --buildtype=release | tail -8
+          ninja -C b 2>&1 | tail -8; ls -la b/ish b/tools/fakefsify
+          sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize
+      - name: Make a small Linux with both agents
+        run: |
+          npm pack @anthropic-ai/claude-code-linux-arm64-musl 2>&1 | tail -1; npm pack @openai/codex@linux-arm64 2>&1 | tail -1
+          mkdir c x; tar xzf anthropic*.tgz -C c; tar xzf openai*.tgz -C x; find c x -size +20M -exec ls -la {} \;
+          curl -fsSLO https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.3-aarch64.tar.gz
+          mkdir -p add/usr/local/bin add/root/w add/etc; cp c/package/claude add/usr/local/bin/; cp "$(find x -name codex -type f | head -1)" add/usr/local/bin/codex; chmod +x add/usr/local/bin/*
+          echo "nameserver 8.8.8.8" > add/etc/resolv.conf; echo "hello world" > add/root/w/a.txt
+          gunzip -c alpine*.tar.gz > root.tar; tar --uid 0 --gid 0 -rf root.tar -C add ./usr/local/bin/claude ./usr/local/bin/codex ./etc/resolv.conf ./root/w
+          ./ish/b/tools/fakefsify root.tar fs; du -sh fs
+          ./ish/b/ish -f fs /bin/sh -c 'uname -a; apk add --no-cache libstdc++ libgcc ripgrep bash git 2>&1 | tail -2' < /dev/null
+      - name: Run them
+        shell: bash {0}
+        run: bash go.sh
