@@ -101,7 +101,8 @@ final class LinuxMachine {
             return
         }
         state = .running
-        fb_linux_resize(Int32(view.getTerminal().cols), Int32(view.getTerminal().rows))
+        // The screen may have reported its size before Linux was there to hear it.
+        fb_linux_resize(Int32(keys.cols), Int32(keys.rows))
     }
 
     /// The Linux system ships packed inside the app. It is unpacked once, on first use.
@@ -172,10 +173,14 @@ final class LinuxMachine {
     /// Connects SwiftTerm to Linux: keys go in, size changes go along.
     final class Keys: NSObject, TerminalViewDelegate {
         weak var machine: LinuxMachine?
+        var cols = 80, rows = 24
         func send(source: TerminalView, data: ArraySlice<UInt8>) {
             data.withUnsafeBytes { fb_linux_write($0.baseAddress, $0.count) }
         }
-        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) { fb_linux_resize(Int32(newCols), Int32(newRows)) }
+        func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+            (cols, rows) = (newCols, newRows)
+            fb_linux_resize(Int32(newCols), Int32(newRows))
+        }
         func setTerminalTitle(source: TerminalView, title: String) {}
         func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
         func scrolled(source: TerminalView, position: Double) {}
