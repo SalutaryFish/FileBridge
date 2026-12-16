@@ -12,16 +12,20 @@ struct ReviewView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     ForEach(app.proposals) { p in
                         VStack(alignment: .leading, spacing: 6) {
-                            Button { app.open(p.session) } label: {
-                                Label(app.sessions.first { $0.id == p.session }?.title ?? "Chat", systemImage: "bubble.left")
-                                    .font(.footnote.weight(.medium)).foregroundStyle(C.accent).lineLimit(1).frame(minHeight: 30)
+                            if let from = app.sources[p.session] {
+                                Label("\(from) is waiting", systemImage: "laptopcomputer").font(.footnote.weight(.medium)).foregroundStyle(C.dim).frame(minHeight: 30)
+                            } else {
+                                Button { app.open(p.session) } label: {
+                                    Label(app.sessions.first { $0.id == p.session }?.title ?? "Chat", systemImage: "bubble.left")
+                                        .font(.footnote.weight(.medium)).foregroundStyle(C.accent).lineLimit(1).frame(minHeight: 30)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                             ProposalCard(proposal: p)
                         }
                     }
                     if app.proposals.isEmpty {
-                        Text("Changes that need a yes from you show up here and in their chat.").font(.subheadline).foregroundStyle(C.dim)
+                        Text("Changes that need a yes from you show up here.").font(.subheadline).foregroundStyle(C.dim)
                     }
                     let done = app.gateState.snapshots.reversed().prefix(30)
                     if !done.isEmpty {
@@ -184,10 +188,7 @@ struct PlaceCard: View {
     }
 
     @ViewBuilder private var rules: some View {
-        Picker("Permission", selection: Binding(get: { place.permission }, set: { v in change { $0.permission = v } })) {
-            ForEach(Permission.allCases, id: \.self) { Text($0.title).tag($0) }
-        }
-        .pickerStyle(.segmented)
+        Segments(all: Permission.allCases, picked: place.permission, title: \.title) { v in change { $0.permission = v } }
         if place.permission == .readWrite {
             Toggle("Ask me before every change", isOn: bind(\.requireApproval) { $0.requireApproval = $1 })
             Toggle("Allow deleting", isOn: bind(\.allowDelete) { $0.allowDelete = $1 })

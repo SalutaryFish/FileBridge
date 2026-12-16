@@ -82,12 +82,41 @@ struct IconButton: View {
     }
 }
 
+extension Animation {
+    static let nav = Animation.spring(response: 0.32, dampingFraction: 0.9)
+}
+
 extension View {
     func card(_ padding: CGFloat = 14) -> some View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(C.card, in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(C.line, lineWidth: 1))
+    }
+}
+
+/// Plain buttons in a row. Unlike the system control, sliding across them never changes the choice.
+struct Segments<T: Hashable>: View {
+    var all: [T]
+    var picked: T
+    var title: KeyPath<T, String>
+    var pick: (T) -> Void
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(all, id: \.self) { v in
+                Button { pick(v) } label: {
+                    Text(v[keyPath: title]).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(v == picked ? C.ink : C.dim)
+                        .frame(maxWidth: .infinity, minHeight: 38)
+                        .background(v == picked ? C.card : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(v == picked ? .isSelected : [])
+            }
+        }
+        .padding(3)
+        .background(C.raised, in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -98,7 +127,11 @@ struct PageTitle: View {
     var detail: String
     var body: some View {
         HStack(spacing: 4) {
-            IconButton(icon: "sidebar.left", label: "Chats") { app.drawer = true }
+            if app.screen == .accounts, app.previous != nil {
+                IconButton(icon: "chevron.left", label: "Back") { withAnimation(.nav) { app.back() } }
+            } else {
+                IconButton(icon: "sidebar.left", label: "Chats") { withAnimation(.nav) { app.drawer = 1 } }
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.headline).foregroundStyle(C.ink)
                 Text(detail).font(.caption).foregroundStyle(C.faint).lineLimit(1)

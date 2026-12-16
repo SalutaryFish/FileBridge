@@ -224,3 +224,49 @@ final class ChatGPTLogin: NSObject, ASWebAuthenticationPresentationContextProvid
         return scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? ASPresentationAnchor()
     }
 }
+
+// MARK: - Bridge listener
+
+/// Takes connections from computers while File-Bridge is open. Mobile data is never used.
+final class BridgeListener: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "bridge")
+    private let handle: @Sendable (HTTPRequest) async -> HTTPResponse
+    private let ended: @Sendable (String) -> Void
+
+    init(handle: @escaping @Sendable (HTTPRequest) async -> HTTPResponse, ended: @escaping @Sendable (String) -> Void) throws {
+        let p = NWParameters.tcp
+        p.prohibitedInterfaceTypes = [.cellular]
+        p.allowLocalEndpointReuse = true
+        listener = try NWListener(using: p, on: NWEndpoint.Port(rawValue: Bridge.port)!)
+        self.handle = handle
+        self.ended = ended
+    }
+    func start() {
+        listener.newConnectionHandler = { [weak self] c in
+            guard let self else { c.cancel(); return }
+            c.start(queue: self.queue)
+            self.read(c, HTTPParser())
+        }
+        listener.stateUpdateHandler = { [ended] s in
+            if case .failed(let e) = s { ended("The bridge stopped: \(e.localizedDescription)") }
+        }
+        listener.start(queue: queue)
+    }
+    func stop() { listener.stateUpdateHandler = nil; listener.cancel() }
+
+    private func read(_ c: NWConnection, _ had: HTTPParser) {
+        c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, done, error in
+            guard let self else { c.cancel(); return }
+            var parser = had
+            do {
+                if let d = data, let request = try parser.push(d) {
+                    Task { self.reply(c, await self.handle(request)) }
+                } else if done || error != nil { c.cancel() } else { self.read(c, parser) }
+            } catch { self.reply(c, HTTPResponse(status: (error as? HTTPParser.Bad)?.status ?? 400)) }
+        }
+    }
+    private func reply(_ c: NWConnection, _ r: HTTPResponse) {
+        c.send(content: r.data, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in c.cancel() })
+    }
+}

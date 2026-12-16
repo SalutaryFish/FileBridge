@@ -1,8 +1,8 @@
 # File-Bridge
 
-An iPhone app where Claude, ChatGPT or Gemini can read and change files you open to them. Every request passes one gate with your rules, a copy is kept before each change, and changes can wait for Face ID.
+An iPhone app that lets Claude Code, Codex or a built-in chat read and change the files you open to them. Every request passes one gate with your rules, a copy is kept before each change, and changes can wait for Face ID.
 
-Version 0.1. Needs iOS 18 or later and a Mac with a version of Xcode that supports your iPhone's iOS.
+Version 0.2. Needs iOS 18 or later and a Mac with a version of Xcode that supports your iPhone's iOS.
 
 ## Run it
 
@@ -13,6 +13,30 @@ Version 0.1. Needs iOS 18 or later and a Mac with a version of Xcode that suppor
 With a free Apple ID the app stops opening after 7 days and has to be run from Xcode again.
 
 No Mac? The GitHub workflow builds the app on one of GitHub's Macs on every push. Open the run under Actions and download `FileBridge-unsigned`. Sign the .ipa inside with your own Apple ID in a sideloading tool, then install it.
+
+## Connecting Claude Code or Codex
+
+File-Bridge is an MCP server. The agent stays signed in to its own plan on your computer and calls the phone for files, so no API key or sign-in is needed here.
+
+1. In Bridge, add a computer. You get a code.
+2. On the computer, open the address the phone shows, such as `http://192.168.1.20:8765`, and type the code.
+3. Copy the command it shows for Claude Code or Codex.
+
+Good to know:
+
+- The app must stay open on screen. iOS stops it soon after you switch away. It starts again when you unlock it.
+- Phone and computer must be on the same Wi-Fi, or on the same VPN.
+- Wi-Fi traffic is plain HTTP. Use a network you trust, or a VPN such as Tailscale, which encrypts it.
+- A change that needs approval holds the call open for 45 seconds. After that the agent is told to ask again with the same arguments and gets your answer then.
+- 20 wrong codes stop the bridge. Remove a computer in Bridge to cut it off at once.
+- The Claude app on a phone and claude.ai cannot connect. They call from Anthropic's servers, which cannot reach your phone.
+
+## Getting around
+
+- Swipe from the left edge to go back, on every screen.
+- Swipe right anywhere on Bridge, Review, Access, Safety or Accounts to go back too.
+- Swipe right anywhere in Chat for the chat list, and left to close it.
+- Swipe along the tab bar to move one tab over.
 
 ## Reading any file
 
@@ -41,6 +65,7 @@ Sign in with ChatGPT here uses OpenAI's open-source app flow. OpenAI offers that
 ## What is where
 
 - `Core/Sources/FileBridgeCore`: the gate, rules, masking, merging, log, sign-in and the three API clients. No screens. Test with `swift test --package-path Core`.
+- `UITests`: a walk through the whole app, run by GitHub on every push with a script playing the computer.
 - `App`: screens, Keychain, Face ID, the sign-in browser and folder picking.
 
 ## Rules worth knowing
@@ -53,6 +78,6 @@ Sign in with ChatGPT here uses OpenAI's open-source app flow. OpenAI offers that
 
 ## Not built yet
 
-- The Bridge tab: letting Claude Code or Codex on a computer connect to the phone.
+- Encryption on the bridge itself, and a relay for the Claude and ChatGPT phone apps.
 - Photos and file attachments in chat.
 - Continuing long runs in the background. iOS gives an app only a short time after you leave it.

@@ -6,9 +6,20 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXContainerItemProxy section */
+		FB0000000000000000000090 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FB0000000000000000000060 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FB0000000000000000000050;
+			remoteInfo = FileBridge;
+		};
+/* End PBXContainerItemProxy section */
+
 /* Begin PBXFileReference section */
 		FB0000000000000000000010 /* FileBridge.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = FileBridge.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FB0000000000000000000011 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		FB0000000000000000000012 /* FileBridgeUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = FileBridgeUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -21,6 +32,11 @@
 			isa = PBXFileSystemSynchronizedRootGroup;
 			name = Core;
 			path = Core/Sources/FileBridgeCore;
+			sourceTree = "<group>";
+		};
+		FB0000000000000000000022 /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -42,6 +58,7 @@
 				FB0000000000000000000011 /* README.md */,
 				FB0000000000000000000020 /* App */,
 				FB0000000000000000000021 /* Core */,
+				FB0000000000000000000022 /* UITests */,
 				FB0000000000000000000041 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -50,6 +67,7 @@
 			isa = PBXGroup;
 			children = (
 				FB0000000000000000000010 /* FileBridge.app */,
+				FB0000000000000000000012 /* FileBridgeUITests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -78,6 +96,25 @@
 			productReference = FB0000000000000000000010 /* FileBridge.app */;
 			productType = "com.apple.product-type.application";
 		};
+		FB0000000000000000000051 /* FileBridgeUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FB0000000000000000000082 /* Build configuration list for PBXNativeTarget "FileBridgeUITests" */;
+			buildPhases = (
+				FB0000000000000000000033 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				FB0000000000000000000091 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				FB0000000000000000000022 /* UITests */,
+			);
+			name = FileBridgeUITests;
+			productName = FileBridgeUITests;
+			productReference = FB0000000000000000000012 /* FileBridgeUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -90,6 +127,10 @@
 				TargetAttributes = {
 					FB0000000000000000000050 = {
 						CreatedOnToolsVersion = 16.0;
+					};
+					FB0000000000000000000051 = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = FB0000000000000000000050;
 					};
 				};
 			};
@@ -108,6 +149,7 @@
 			projectRoot = "";
 			targets = (
 				FB0000000000000000000050 /* FileBridge */,
+				FB0000000000000000000051 /* FileBridgeUITests */,
 			);
 		};
 /* End PBXProject section */
@@ -130,7 +172,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		FB0000000000000000000033 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		FB0000000000000000000091 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FB0000000000000000000050 /* FileBridge */;
+			targetProxy = FB0000000000000000000090 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		FB0000000000000000000070 /* Debug */ = {
@@ -170,15 +227,16 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "File-Bridge";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Lets Claude Code or Codex on your computer connect to File-Bridge.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens File-Bridge and confirms each change an agent wants to make.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.filebridge;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -192,19 +250,46 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "File-Bridge";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Lets Claude Code or Codex on your computer connect to File-Bridge.";
 				INFOPLIST_KEY_NSFaceIDUsageDescription = "Face ID opens File-Bridge and confirms each change an agent wants to make.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				MARKETING_VERSION = 0.1;
+				MARKETING_VERSION = 0.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.filebridge;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		FB0000000000000000000074 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.filebridge.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = FileBridge;
+			};
+			name = Debug;
+		};
+		FB0000000000000000000075 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.filebridge.uitests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				TEST_TARGET_NAME = FileBridge;
 			};
 			name = Release;
 		};
@@ -225,6 +310,15 @@
 			buildConfigurations = (
 				FB0000000000000000000072 /* Debug */,
 				FB0000000000000000000073 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FB0000000000000000000082 /* Build configuration list for PBXNativeTarget "FileBridgeUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FB0000000000000000000074 /* Debug */,
+				FB0000000000000000000075 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

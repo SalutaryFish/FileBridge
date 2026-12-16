@@ -15,12 +15,21 @@ struct LiveRun {
 
 @MainActor @Observable
 final class AppModel {
-    enum Tab: String, CaseIterable { case chat = "Chat", review = "Review", access = "Access", safety = "Safety" }
+    enum Tab: String, CaseIterable { case chat = "Chat", bridge = "Bridge", review = "Review", access = "Access", safety = "Safety" }
+
+    /// One full screen. Accounts sits on top of the tabs but is a place like any other.
+    enum Screen: Hashable { case tab(Tab), accounts }
+    struct Spot: Hashable { var screen: Screen; var chat: UUID? }
 
     // Screen state
-    var tab = Tab.chat
-    var drawer = false
-    var showAccounts = false
+    private(set) var screen = Screen.tab(.chat)
+    /// Where you came from, newest last. A swipe from the left edge walks back through it.
+    private(set) var trail: [Spot] = []
+    /// Screens opened so far. They stay alive, so scroll positions and half-typed text survive a switch.
+    private(set) var visited: [Screen] = [.tab(.chat)]
+    var drafts: [UUID: String] = [:]
+    /// 0 is closed, 1 is open. In between while a finger is on it.
+    var drawer: CGFloat = 0
     var locked = true
     var setupDone = UserDefaults.standard.bool(forKey: "setupDone") { didSet { UserDefaults.standard.set(setupDone, forKey: "setupDone") } }
     var notice: String?
@@ -34,12 +43,22 @@ final class AppModel {
     private(set) var gateState = GateState()
     private(set) var proposals: [Proposal] = []
     private(set) var fatal: String?
+    // Bridge
+    private(set) var computers: [Computer] = []
+    private(set) var serving = false
+    private(set) var addresses: [LocalAddress] = []
+    /// Shown once, right after a computer is added.
+    var newCode: (id: UUID, code: String)?
+    private(set) var sources: [UUID: String] = [:]
     private(set) var approving: UUID?
 
     @ObservationIgnored private var unlocking = false
     @ObservationIgnored private let web = WebTransport()
     @ObservationIgnored private let store: Accounts
     @ObservationIgnored private var gate: Gate?
+    @ObservationIgnored private var bridge: Bridge?
+    @ObservationIgnored private var listener: BridgeListener?
+    @ObservationIgnored private var wantsBridge = false
     @ObservationIgnored private var login: ChatGPTLogin?
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var answers: [UUID: CheckedContinuation<Decision, Never>] = [:]
@@ -57,12 +76,54 @@ final class AppModel {
         guard await presence.confirm("Open File-Bridge") else { return }
         if gate == nil { await load() }
         locked = false
+        if wantsBridge { startBridge() }
+    }
+    /// iOS freezes the app soon after it leaves the screen, so the bridge closes cleanly and reopens after unlock.
+    func lock() {
+        locked = true
+        drawer = 0
+        stopListening()
+    }
+
+    // MARK: Getting around
+
+    var tab: Tab? { if case .tab(let t) = screen { return t }; return nil }
+    private var spot: Spot { Spot(screen: screen, chat: currentID) }
+    private func show(_ s: Spot) {
+        if s.chat.map({ index($0) != nil }) ?? false { currentID = s.chat }
+        screen = s.screen
+        if !visited.contains(s.screen) { visited.append(s.screen) }
+    }
+    func go(_ s: Screen, chat: UUID? = nil) {
+        let next = Spot(screen: s, chat: chat ?? currentID)
+        drawer = 0
+        guard next != spot else { return }
+        trail.append(spot)
+        if trail.count > 40 { trail.removeFirst() }
+        show(next)
+    }
+    func go(_ t: Tab) { go(.tab(t)) }
+    /// The screen a back swipe would show, skipping chats that were deleted.
+    var previous: Spot? {
+        trail.last { s in s != spot && (s.chat == nil || s.chat == currentID || index(s.chat) != nil) }
+    }
+    func back() {
+        guard let p = previous, let i = trail.lastIndex(of: p) else { return }
+        trail.removeSubrange(i...)
+        show(p)
+    }
+    func step(_ by: Int) {
+        let all = Tab.allCases
+        guard let t = tab, let i = all.firstIndex(of: t), all.indices.contains(i + by) else { return }
+        go(all[i + by])
     }
     private func load() async {
         do {
             let chats = folder.appending(path: "chats")
             try FileManager.default.createDirectory(at: chats, withIntermediateDirectories: true)
             gate = try Gate(store: folder.appending(path: "gate"), own: folder, opener: DeviceOpener(), presence: presence)
+            bridge = try Bridge(file: folder.appending(path: "gate/bridge.json"), gate: gate!, presence: presence) { [weak self] in await self?.bridgeChanged() }
+            computers = await bridge!.computers
             sessions = try FileManager.default.contentsOfDirectory(at: chats, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "json" }
                 .compactMap { try? JSONDecoder().decode(ChatSession.self, from: Data(contentsOf: $0)) }
@@ -74,12 +135,17 @@ final class AppModel {
         accounts = await store.kinds()
         await refresh()
         for p in accounts.keys { await loadModels(p) }
-        if sessions.isEmpty { newChat() } else { currentID = sessions[0].id }
+        if sessions.isEmpty { addChat() } else { currentID = sessions[0].id }
+        // Without a key there is nothing to chat with, so start where the computers are.
+        if setupDone, accounts.isEmpty { show(Spot(screen: .tab(.bridge), chat: currentID)) }
     }
     func refresh() async {
         guard let gate else { return }
         gateState = await gate.state
         proposals = await gate.proposals
+        for p in proposals where sources[p.session] == nil {
+            if let n = await bridge?.name(session: p.session) { sources[p.session] = n }
+        }
     }
 
     // MARK: Accounts
@@ -150,18 +216,23 @@ final class AppModel {
     private func index(_ id: UUID?) -> Int? { sessions.firstIndex { $0.id == id } }
     var current: ChatSession? { index(currentID).map { sessions[$0] } }
 
-    func newChat() {
-        if let s = sessions.first(where: { $0.messages.isEmpty }) { currentID = s.id } else {
+    func newChat() { open(addChat()) }
+    @discardableResult private func addChat() -> UUID {
+        if let s = sessions.first(where: { $0.messages.isEmpty }) {
+            if currentID == nil { currentID = s.id }
+            return s.id
+        }
+        do {
             var s = ChatSession()
             s.model = current?.model ?? favourite()
             s.effort = current?.effort ?? .medium
             s.mode = current?.mode ?? .manual
             sessions.insert(s, at: 0)
-            currentID = s.id
+            if currentID == nil { currentID = s.id }
+            return s.id
         }
-        open(currentID)
     }
-    func open(_ id: UUID?) { currentID = id; tab = .chat; showAccounts = false; drawer = false }
+    func open(_ id: UUID) { go(.tab(.chat), chat: id) }
     func setModel(_ m: ModelInfo) {
         guard let i = index(currentID) else { return }
         sessions[i].model = m
@@ -176,7 +247,8 @@ final class AppModel {
         try? FileManager.default.removeItem(at: file(id))
         try? await gate?.forgetSession(id)
         await refresh()
-        if currentID == id { if let s = sessions.first { currentID = s.id } else { newChat() } }
+        drafts[id] = nil
+        if currentID == id { currentID = nil; currentID = sessions.first?.id ?? addChat() }
     }
     private func file(_ id: UUID) -> URL { folder.appending(path: "chats/\(id.uuidString).json") }
     private func save(_ i: Int) {
@@ -188,7 +260,7 @@ final class AppModel {
     func send(_ raw: String) {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let i = index(currentID), !text.isEmpty, live[sessions[i].id] == nil, let gate else { return }
-        guard sessions[i].model != nil else { showAccounts = true; return }
+        guard sessions[i].model != nil else { go(.accounts); return }
         sessions[i].closeOpenCalls()
         if sessions[i].messages.isEmpty { sessions[i].title = String(text.prefix(48)) }
         sessions[i].messages.append(.user(text))
@@ -268,7 +340,10 @@ final class AppModel {
         }
         return await withCheckedContinuation { answers[p.id] = $0 }
     }
-    private func answer(_ id: UUID, _ d: Decision) { answers.removeValue(forKey: id)?.resume(returning: d) }
+    private func answer(_ id: UUID, _ d: Decision) {
+        answers.removeValue(forKey: id)?.resume(returning: d)
+        Task { await bridge?.settle(id, d) }
+    }
 
     func approve(_ p: Proposal) async {
         guard let gate, approving == nil else { return }
@@ -297,6 +372,69 @@ final class AppModel {
         for id in Array(answers.keys) where !proposals.contains(where: { $0.id == id }) {
             answer(id, .failed(GateError(.expired, "The rules changed, so this change was dropped.")))
         }
+        await bridge?.reconcile(Set(proposals.map(\.id)))
+    }
+
+    // MARK: Bridge
+
+    private func bridgeChanged() async {
+        let before = proposals.count
+        await refresh()
+        computers = await bridge?.computers ?? []
+        if await bridge?.shut ?? false, serving {
+            setBridge(false)
+            notice = "Someone tried too many wrong codes, so the bridge was stopped."
+        }
+        if proposals.count > before { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+    }
+    func setBridge(_ on: Bool) {
+        wantsBridge = on
+        if on { startBridge() } else { stopListening() }
+    }
+    private func startBridge() {
+        guard let bridge, listener == nil else { return }
+        do {
+            let l = try BridgeListener(handle: { await bridge.handle($0) }, ended: { why in
+                Task { @MainActor [weak self] in self?.setBridge(false); self?.notice = why }
+            })
+            l.start()
+            listener = l
+            serving = true
+            Task { await bridge.reopen() }
+            findAddresses()
+            UIApplication.shared.isIdleTimerDisabled = true
+        } catch {
+            wantsBridge = false
+            notice = "The bridge could not start. \(error.localizedDescription)"
+        }
+    }
+    private func stopListening() {
+        listener?.stop()
+        listener = nil
+        serving = false
+        UIApplication.shared.isIdleTimerDisabled = false
+    }
+    func findAddresses() { addresses = LocalAddress.all() }
+    func addComputer(_ name: String) async -> Bool {
+        guard let bridge else { return false }
+        do {
+            let r = try await bridge.add(name)
+            newCode = (r.computer.id, r.code)
+            computers = await bridge.computers
+            await refresh()
+            setBridge(true)
+            return true
+        } catch { notice = Self.words(error); return false }
+    }
+    func removeComputer(_ id: UUID) async {
+        do { try await bridge?.remove(id) } catch { notice = Self.words(error) }
+        if newCode?.id == id { newCode = nil }
+        computers = await bridge?.computers ?? []
+        await refresh()
+    }
+    func setMode(_ id: UUID, _ m: Mode) async {
+        do { try await bridge?.setMode(id, m) } catch { notice = Self.words(error) }
+        computers = await bridge?.computers ?? []
     }
     func installedApps() -> Result<[InstalledApp], GateError> {
         do { return .success(try DeviceFiles().installedApps()) }

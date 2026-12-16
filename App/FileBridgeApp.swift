@@ -12,7 +12,7 @@ struct FileBridgeApp: App {
                 .tint(C.accent)
                 .onChange(of: phase) { _, now in
                     // Background only. Face ID itself makes the app briefly inactive.
-                    if now == .background { app.locked = true }
+                    if now == .background { app.lock() }
                 }
         }
     }
@@ -32,26 +32,14 @@ struct RootView: View {
                 SignInView(firstRun: true)
             } else {
                 VStack(spacing: 0) {
-                    page.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Screens()
                     if let n = app.notice { NoticeBar(text: n) }
                     TabStrip()
                 }
-                if app.drawer { Drawer() }
+                if app.drawer > 0 { Drawer() }
             }
         }
-        .animation(.easeOut(duration: 0.2), value: app.drawer)
         .animation(.easeOut(duration: 0.2), value: app.locked)
-    }
-
-    @ViewBuilder private var page: some View {
-        if app.showAccounts { SignInView(firstRun: false) } else {
-            switch app.tab {
-            case .chat: ChatView()
-            case .review: ReviewView()
-            case .access: AccessView()
-            case .safety: SafetyView()
-            }
-        }
     }
 }
 
@@ -100,11 +88,8 @@ struct TabStrip: View {
     var body: some View {
         HStack(spacing: 0) {
             ForEach(AppModel.Tab.allCases, id: \.self) { t in
-                let on = app.tab == t && !app.showAccounts
-                Button {
-                    app.tab = t
-                    app.showAccounts = false
-                } label: {
+                let on = app.tab == t
+                Button { app.go(t) } label: {
                     VStack(spacing: 3) {
                         Image(systemName: icon(t)).font(.system(size: 18, weight: on ? .semibold : .regular))
                             .overlay(alignment: .topTrailing) {
@@ -120,14 +105,22 @@ struct TabStrip: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .overlay(alignment: .top) { if t == .bridge, app.serving { Circle().fill(C.ok).frame(width: 6, height: 6).offset(x: 14, y: 5) } }
+                .accessibilityIdentifier("tab-\(t.rawValue)")
                 .accessibilityLabel(t == .review && !app.proposals.isEmpty ? "Review, \(app.proposals.count) waiting" : t.rawValue)
             }
         }
+        // Swipe along the bar to move one tab over.
+        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
+            guard abs(v.translation.width) > 48, abs(v.translation.width) > abs(v.translation.height) * 2 else { return }
+            app.step(v.translation.width < 0 ? 1 : -1)
+        })
         .background(alignment: .top) { C.side.overlay(alignment: .top) { C.line.frame(height: 1) }.ignoresSafeArea(edges: .bottom) }
     }
     private func icon(_ t: AppModel.Tab) -> String {
         switch t {
         case .chat: "bubble.left.and.text.bubble.right"
+        case .bridge: "laptopcomputer.and.iphone"
         case .review: "checklist"
         case .access: "folder.badge.gearshape"
         case .safety: "shield"
@@ -155,14 +148,14 @@ struct Drawer: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
-            Color.black.opacity(0.35).ignoresSafeArea()
-                .onTapGesture { app.drawer = false }
+            Color.black.opacity(0.35 * app.drawer).ignoresSafeArea()
+                .onTapGesture { withAnimation(.nav) { app.drawer = 0 } }
                 .accessibilityLabel("Close chats")
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Text("Chats").font(.title3.weight(.semibold)).foregroundStyle(C.ink)
                     Spacer()
-                    IconButton(icon: "square.and.pencil", label: "New chat") { app.newChat() }
+                    IconButton(icon: "square.and.pencil", label: "New chat") { withAnimation(.nav) { app.newChat() } }
                 }
                 .padding(.leading, 16)
                 TextField("Search chats", text: $search)
@@ -189,8 +182,7 @@ struct Drawer: View {
                 }
                 C.line.frame(height: 1)
                 Button {
-                    app.showAccounts = true
-                    app.drawer = false
+                    withAnimation(.nav) { app.go(.accounts) }
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: "person.crop.circle").font(.system(size: 20))
@@ -208,15 +200,23 @@ struct Drawer: View {
             }
             .frame(width: 312)
             .background(C.side.ignoresSafeArea())
-            .transition(.move(edge: .leading))
-            .gesture(DragGesture().onEnded { if $0.translation.width < -60 { app.drawer = false } })
+            .offset(x: (app.drawer - 1) * 312)
         }
+        // Follows the finger back out, from the list or from the dimmed page beside it.
+        .simultaneousGesture(DragGesture(minimumDistance: 16)
+            .onChanged { v in
+                guard -v.translation.width > abs(v.translation.height) else { return }
+                app.drawer = max(0.001, min(1, 1 + v.translation.width / 312))
+            }
+            .onEnded { v in
+                withAnimation(.nav) { app.drawer = app.drawer < 0.65 || v.predictedEndTranslation.width < -220 ? 0 : 1 }
+            })
     }
 
     @ViewBuilder private func row(_ s: ChatSession) -> some View {
         let run = app.live[s.id]
         HStack(spacing: 10) {
-            Button { app.open(s.id) } label: {
+            Button { withAnimation(.nav) { app.open(s.id) } } label: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.title).font(.subheadline).foregroundStyle(C.ink).lineLimit(1)
                     Text(run.map { $0.waiting != nil ? "Waiting for you" : $0.status } ?? (s.model?.title ?? "No model"))

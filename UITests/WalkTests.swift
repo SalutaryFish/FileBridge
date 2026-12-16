@@ -1,0 +1,78 @@
+import XCTest
+
+/// Walks through the app in the Simulator the way a person would, while a script on the Mac plays
+/// the computer on the other end of the bridge. Runs from .github/workflows/screens.yml.
+final class WalkTests: XCTestCase {
+    let app = XCUIApplication()
+    let dir = "/tmp/fb"
+
+    private func shot(_ name: String) {
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "\(dir)/shots/\(name).png"))
+    }
+    private func tell(_ name: String, _ text: String) { try? text.write(toFile: "\(dir)/\(name)", atomically: true, encoding: .utf8) }
+    @discardableResult private func see(_ e: XCUIElement, _ what: String, _ wait: Double = 12) -> XCUIElement {
+        if !e.waitForExistence(timeout: wait) { shot("missing"); XCTFail("Not on screen: \(what)") }
+        return e
+    }
+    private func button(_ t: String) -> XCUIElement { app.buttons[t].firstMatch }
+    private func text(_ t: String) -> XCUIElement { app.staticTexts[t].firstMatch }
+    private func tab(_ t: String) { see(app.buttons["tab-\(t)"], "tab \(t)").tap() }
+    private func pull(_ x1: CGFloat, _ x2: CGFloat, y: CGFloat = 0.45) {
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: .init(dx: x1, dy: y))
+            .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: .init(dx: x2, dy: y)), withVelocity: 600, thenHoldForDuration: 0.1)
+        sleep(1)
+    }
+
+    func testWalk() throws {
+        continueAfterFailure = false
+        app.launch()
+        see(text("Connect an agent"), "first screen", 40); sleep(1); shot("1-first-screen")
+
+        button("Connect a computer").tap()
+        see(text("Use the agent you already pay for"), "bridge welcome"); shot("2-bridge")
+        button("Add a computer").tap()
+        let name = see(app.textFields["Name, like Work laptop"], "name field"); name.tap(); name.typeText("Test Mac")
+        button("Get a code").tap()
+        let code = see(app.staticTexts["code"], "code", 20)
+        sleep(1); shot("3-code"); tell("code", code.label)
+        button("Done").tap()
+        see(text("Bridge is on"), "bridge on"); sleep(1); shot("4-bridge-on")
+
+        tab("Access")
+        button("Check what this device allows").tap(); sleep(1)
+        let field = app.textFields["/full/path/to/a/folder"]
+        for _ in 0..<4 where !field.isHittable { app.swipeUp() }
+        shot("5-any-file")
+        field.tap(); field.typeText("\(dir)/files"); button("Add").tap()
+        for _ in 0..<4 where !button("Read and write").isHittable { app.swipeDown() }
+        see(button("Read and write"), "place rules", 20).tap(); sleep(4); shot("6-place")
+
+        tell("ready", "1") // The script now asks to change a file.
+        tab("Review")
+        see(button("Approve"), "a change to approve", 40); sleep(1); shot("7-approve")
+        button("Approve").tap()
+        see(button("Undo"), "the finished change", 20); sleep(1); shot("8-done")
+
+        // Back from the edge, back from the middle, then the list, then the tab bar.
+        pull(0.01, 0.8)
+        see(text("What agents may open, and how"), "Access after an edge swipe"); shot("9-back-edge")
+        pull(0.4, 0.95)
+        see(text("Bridge is on"), "Bridge after a swipe from the middle")
+        tab("Chat"); pull(0.3, 0.95)
+        see(app.textFields["Search chats"], "chat list"); shot("10-drawer")
+        pull(0.7, 0.05)
+        XCTAssertFalse(app.textFields["Search chats"].exists, "the list should have closed")
+        pull(0.8, 0.3, y: 0.935)
+        see(text("Bridge is on"), "Bridge after swiping the tab bar")
+        pull(0.01, 0.12)
+        see(text("Bridge is on"), "still Bridge after a short swipe")
+
+        // Half-typed text stays when you look at another tab.
+        tab("Chat")
+        let box = see(app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields["Ask about your files"], "message box")
+        box.tap(); box.typeText("half a thought"); tab("Safety"); sleep(1); shot("11-safety"); tab("Chat")
+        XCTAssertTrue(app.debugDescription.contains("half a thought")); shot("12-chat")
+        tell("finished", "1")
+    }
+}

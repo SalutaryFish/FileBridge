@@ -2,10 +2,16 @@ import SwiftUI
 
 struct ChatView: View {
     @Environment(AppModel.self) private var app
-    @State private var draft = ""
     @State private var panel: Panel?
     @FocusState private var typing: Bool
     enum Panel { case model, mode, places }
+
+    /// Kept per chat, so leaving a chat never loses what you were typing.
+    private var draft: String {
+        get { app.currentID.flatMap { app.drafts[$0] } ?? "" }
+        nonmutating set { if let id = app.currentID { app.drafts[id] = newValue } }
+    }
+    private var draftText: Binding<String> { Binding(get: { draft }, set: { draft = $0 }) }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -19,7 +25,7 @@ struct ChatView: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            IconButton(icon: "sidebar.left", label: "Chats") { typing = false; app.drawer = true }
+            IconButton(icon: "sidebar.left", label: "Chats") { typing = false; withAnimation(.nav) { app.drawer = 1 } }
             VStack(alignment: .leading, spacing: 1) {
                 Text(app.current?.title ?? "New chat").font(.headline).foregroundStyle(C.ink).lineLimit(1)
                 Text(status).font(.caption).foregroundStyle(run?.waiting != nil ? C.wait : C.faint).lineLimit(1)
@@ -78,10 +84,11 @@ struct ChatView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("What should we work on?").font(.title2.weight(.semibold)).foregroundStyle(C.ink).padding(.bottom, 4)
             if app.accounts.isEmpty {
-                suggestion("Connect Claude, ChatGPT or Gemini", "person.crop.circle.badge.plus") { app.showAccounts = true }
+                suggestion("Use Claude Code or Codex instead", "laptopcomputer.and.iphone") { app.go(.bridge) }
+                suggestion("Add an API key to chat here", "key") { app.go(.accounts) }
             }
             if app.gateState.places.isEmpty {
-                suggestion("Choose files agents may use", "folder.badge.plus") { app.tab = .access }
+                suggestion("Choose files agents may use", "folder.badge.plus") { app.go(.access) }
             } else {
                 suggestion("Show me what you can see", "eye") { app.send("List the places you can open and what is in each one.") }
                 suggestion("Find something in my files", "magnifyingglass") { draft = "Find "; typing = true }
@@ -101,7 +108,7 @@ struct ChatView: View {
     private var composer: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let p = panel { choices(p); C.line.frame(height: 1) }
-            TextField("Ask about your files", text: $draft, axis: .vertical)
+            TextField("Ask about your files", text: draftText, axis: .vertical)
                 .font(.body)
                 .foregroundStyle(C.ink)
                 .lineLimit(1...6)
@@ -168,12 +175,9 @@ struct ChatView: View {
                     ForEach(open) { x in
                         choice(x.name, x.permission.title, false) { draft += (draft.isEmpty || draft.hasSuffix(" ") ? "" : " ") + x.name + " "; panel = nil; typing = true }
                     }
-                    choice("Add a place", "Opens the Access tab", false) { panel = nil; app.tab = .access }
+                    choice("Add a place", "Opens the Access tab", false) { panel = nil; app.go(.access) }
                 case .model:
-                    Picker("Effort", selection: Binding(get: { app.current?.effort ?? .medium }, set: { app.setEffort($0) })) {
-                        ForEach(Effort.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    Segments(all: Effort.allCases, picked: app.current?.effort ?? .medium, title: \.title) { app.setEffort($0) }
                     .padding(12)
                     ForEach(ProviderID.allCases.filter { !(app.models[$0] ?? []).isEmpty }) { id in
                         Text(id.title).font(.caption.weight(.semibold)).foregroundStyle(C.faint).padding(.horizontal, 14).padding(.top, 6)
@@ -181,7 +185,7 @@ struct ChatView: View {
                             choice(m.title, nil, app.current?.model?.id == m.id) { app.setModel(m); panel = nil }
                         }
                     }
-                    choice("Accounts", "Connect or sign out", false) { panel = nil; app.showAccounts = true }
+                    choice("Accounts", "Connect or sign out", false) { panel = nil; app.go(.accounts) }
                 }
             }
             .padding(.vertical, 6)
@@ -251,7 +255,8 @@ struct Prose: View {
                     .font(.body)
                     .padding(.leading, CGFloat(level) * 16)
                 case .code(let s):
-                    ScrollView(.horizontal) { Text(s).font(.mono).padding(12) }
+                    // Wrapped, so a sideways swipe always means navigation.
+                    Text(s).font(.mono).padding(12).frame(maxWidth: .infinity, alignment: .leading)
                         .background(C.field, in: RoundedRectangle(cornerRadius: 10))
                 }
             }

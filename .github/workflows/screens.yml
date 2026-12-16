@@ -1,46 +1,39 @@
-# Opens the app in the iPhone Simulator and keeps pictures of it. Run it by hand from Actions.
-name: Screens
-on:
-  workflow_dispatch:
-  push:
-    paths: ['.github/workflows/screens.yml']
+# Walks through the app in the iPhone Simulator, with a script playing the computer on the other end.
+name: Walk
+on: [push, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  screens:
+  walk:
     runs-on: macos-latest
-    timeout-minutes: 30
-    env:
-      ID: com.example.filebridge
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-      - name: Build for the Simulator
+      - name: Start the Simulator
         run: |
-          set -o pipefail
-          xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -3
-      - name: Open it
-        run: |
-          DEV=$(xcrun simctl list devices available | grep -E "iPhone 17 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}" || true)
-          [ -n "$DEV" ] || DEV=$(xcrun simctl list devices available | grep iPhone | head -1 | grep -oE "[0-9A-F-]{36}")
-          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b
-          # Same as Features, Face ID, Enrolled and Matching Face in the Simulator's menu.
-          face() { xcrun simctl spawn "$DEV" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; }
+          DEV=$(xcrun simctl list devices available | grep -E "iPhone 17 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          echo "DEV=$DEV" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEV"; xcrun simctl bootstatus "$DEV" -b | tail -1
+          xcrun simctl ui "$DEV" appearance dark
           xcrun simctl spawn "$DEV" notifyutil -s com.apple.BiometricKit.enrollmentChanged 1
           xcrun simctl spawn "$DEV" notifyutil -p com.apple.BiometricKit.enrollmentChanged
-          xcrun simctl install "$DEV" build/Build/Products/Debug-iphonesimulator/FileBridge.app
-          mkdir shots
-          shot() { xcrun simctl io "$DEV" screenshot "shots/$1.png"; }
-          open() { xcrun simctl terminate "$DEV" $ID || true; xcrun simctl launch "$DEV" $ID "$@"; sleep 8; }
-          xcrun simctl ui "$DEV" appearance dark
-          open; shot 1-locked
-          face; sleep 5; shot 2-sign-in-dark
-          open -setupDone YES; face; sleep 5; shot 3-chat-dark
-          xcrun simctl ui "$DEV" appearance light; sleep 3; shot 4-chat-light
-          xcrun simctl spawn "$DEV" launchctl list | grep -i filebridge || echo "NOT RUNNING"
-          ls ~/Library/Logs/DiagnosticReports | grep -i filebridge && cat ~/Library/Logs/DiagnosticReports/FileBridge* | head -80 || true
+          mkdir -p /tmp/fb/shots /tmp/fb/files
+          printf 'Launch on Monday\nSend invites\nBook the room\n' > /tmp/fb/files/plan.txt
+      - name: Walk through it
+        run: |
+          set -o pipefail
+          # A matching face, over and over, for as long as the walk lasts.
+          (while true; do xcrun simctl spawn "$DEV" notifyutil -p com.apple.BiometricKit_Sim.pearl.match; sleep 1.5; done) > /dev/null 2>&1 &
+          FACE=$!
+          python3 -u UITests/computer.py > /tmp/fb/computer.log 2>&1 &
+          xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -destination "id=$DEV" -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO test 2>&1 | tee walk.log | grep -E "error:|Test Case|\*\*|XCTAssert|Not on screen" || BAD=1
+          kill $FACE; echo "--- computer"; cat /tmp/fb/computer.log; cat /tmp/fb/files/plan.txt
+          grep -q "FILE CHANGED" /tmp/fb/computer.log && [ -z "$BAD" ]
       - uses: actions/upload-artifact@v4
         if: success() || failure()
         with:
-          name: screens
-          path: shots
+          name: walk
+          path: |
+            /tmp/fb
+            walk.log

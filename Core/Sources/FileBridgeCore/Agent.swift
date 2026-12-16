@@ -48,13 +48,8 @@ struct Agent: Sendable {
                 case .refused(let e): (r.text, r.isError) = ("\(e.code.rawValue): \(e.message)", true)
                 case .ask(let p):
                     await emit(.waiting(call, p))
-                    switch await decide(p) {
-                    case .saved(let t): (r.text, r.decision) = (t, "Approved")
-                    case .failed(let e): (r.text, r.isError) = ("\(e.code.rawValue): \(e.message)", true)
-                    case .declined(let note):
-                        (r.isError, r.decision) = (true, "Declined")
-                        r.text = "DECLINED: The person said no to this change." + (note.isEmpty ? "" : " They said: \(note)")
-                    }
+                    let d = await decide(p).reply
+                    (r.text, r.isError, r.decision) = (d.text, d.isError, d.label)
                 }
                 try Task.checkCancellation()
                 results.append(r)

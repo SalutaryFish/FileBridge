@@ -153,6 +153,11 @@ actor Gate {
         state.log.add(session: nil, agent: "You", action: "remove place", place: p.name, path: "", result: "OK")
         try save()
     }
+    /// Things worth a line in the log that are not file requests, like a computer connecting.
+    func record(_ agent: String, _ action: String, _ place: String, _ result: String) {
+        state.log.add(session: nil, agent: agent, action: action, place: place, path: "", result: result)
+        try? save()
+    }
     func forgetName(_ seq: Int) throws { state.log.forget(seq); try save() }
     func forgetSession(_ id: UUID) throws {
         state.guards[id] = nil

@@ -12,9 +12,17 @@ struct SignInView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if firstRun {
-                        Text("Connect your AI").font(.largeTitle.weight(.bold)).foregroundStyle(C.ink).padding(.top, 40)
-                        Text("Connect one or more. You can switch between them in any chat.")
-                            .font(.body).foregroundStyle(C.dim).padding(.bottom, 12)
+                        Text("Connect an agent").font(.largeTitle.weight(.bold)).foregroundStyle(C.ink).padding(.top, 40).padding(.bottom, 8)
+                        VStack(alignment: .leading, spacing: 14) {
+                            Image(systemName: "laptopcomputer.and.iphone").font(.system(size: 26)).foregroundStyle(C.accent)
+                            Text("Claude Code or Codex").font(.title3.weight(.semibold)).foregroundStyle(C.ink)
+                            Text("Runs on your computer with the plan you already have. It reaches your files through this phone, and you sign in nowhere new.")
+                                .font(.subheadline).foregroundStyle(C.dim)
+                            Button("Connect a computer") { app.setupDone = true; app.go(.bridge) }.buttonStyle(PrimaryButton())
+                        }
+                        .card(18)
+                        Text("Or chat on this phone").font(.headline).foregroundStyle(C.ink).padding(.top, 16)
+                        Text("This needs an API key, or a ChatGPT plan.").font(.subheadline).foregroundStyle(C.dim)
                     }
                     ForEach(ProviderID.allCases) { p in
                         AccountCard(provider: p, open: $open)
@@ -30,7 +38,7 @@ struct SignInView: View {
                     .buttonStyle(FirstRunButton(strong: !app.accounts.isEmpty))
                     .padding(16)
             } else {
-                Button("Back to chat") { app.showAccounts = false; app.tab = .chat }
+                Button("Back to chat") { app.go(.chat) }
                     .buttonStyle(QuietButton()).padding(.horizontal, 16).padding(.bottom, 10)
             }
         }
