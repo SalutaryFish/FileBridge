@@ -1,0 +1,58 @@
+# Throwaway: find why the Terminal screen crashes on iOS 27.
+name: iOS 27 crash
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install meson ninja libarchive lld llvm 2>&1 | tail -1
+      - uses: actions/cache@v4
+        with:
+          path: Linux/.cache
+          key: linux-${{ hashFiles('Linux/build.sh', 'Linux/patch.sh', 'Linux/rootfs/**') }}
+      - run: |
+          set -o pipefail
+          xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
+            -skipPackagePluginValidation -skipMacroValidation CODE_SIGN_IDENTITY=- build 2>&1 | tee build.log | grep -E "error:|\*\*|File-Bridge Linux|Undefined symbols"
+          tar czf app.tgz -C build/Build/Products/Debug-iphonesimulator FileBridge.app
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: app.tgz }
+  run:
+    needs: build
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: app }
+      - name: Run it on iOS 27.0
+        run: |
+          mkdir -p out; tar xzf app.tgz
+          RT=$(xcrun simctl list runtimes | grep -E "^iOS 27\.0" | grep -oE "com\.apple\S+" | head -1); echo "runtime $RT"
+          DEV=$(xcrun simctl create t27 "iPhone 17" "$RT"); xcrun simctl boot $DEV; xcrun simctl bootstatus $DEV -b | tail -1
+          xcrun simctl install $DEV FileBridge.app
+          echo "--- plain run"
+          xcrun simctl launch $DEV com.example.filebridge -setupDone YES -fbTrial; sleep 60
+          xcrun simctl io $DEV screenshot out/plain.png
+          cp "$(xcrun simctl get_app_container $DEV com.example.filebridge data)/Library/Application Support/FileBridge/linux-log.txt" out/ || true
+          xcrun simctl spawn $DEV launchctl list | grep filebridge || echo "app is not running"
+          cat out/linux-log.txt
+          xcrun simctl terminate $DEV com.example.filebridge || true
+          echo "--- with a debugger"
+          xcrun simctl spawn $DEV defaults delete com.example.filebridge linuxStarting || true
+          PID=$(xcrun simctl launch --wait-for-debugger $DEV com.example.filebridge -setupDone YES -fbTrial | grep -oE '[0-9]+$')
+          cat > cmds <<'C'
+          breakpoint set -n objc_exception_throw
+          breakpoint command add 1 -o "bt 45" -o "register read" -o "frame select 2" -o "disassemble -c 12"
+          process handle SIGUSR1 SIGSEGV SIGBUS -n false -p true -s false
+          continue
+          C
+          (sleep 150; echo "bt 45"; echo "kill"; echo "quit") | lldb -p $PID -s cmds > out/lldb.txt 2>&1 & 
+          sleep 190; cat out/lldb.txt | cut -c1-260 | tail -150
+          cp ~/Library/Logs/DiagnosticReports/FileBridge*.ips out/ 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: out, path: out }

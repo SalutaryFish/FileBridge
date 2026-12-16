@@ -75,11 +75,22 @@ final class AppModel {
         guard locked, !unlocking else { return }
         unlocking = true
         defer { unlocking = false }
-        guard await presence.confirm("Open File-Bridge") else { return }
+        #if targetEnvironment(simulator)
+        let trial = ProcessInfo.processInfo.arguments.contains("-fbTrial")
+        #else
+        let trial = false
+        #endif
+        if !trial { guard await presence.confirm("Open File-Bridge") else { return } }
         if gate == nil { await load() }
         locked = false
         if wantsBridge { startBridge() }
         if linux.state == .running { startLocal() }
+        if trial {
+            Task {
+                try? await Task.sleep(nanoseconds: 3_000_000_000); go(.terminal)
+                try? await Task.sleep(nanoseconds: 3_000_000_000); await linux.start(env: [:])
+            }
+        }
     }
     /// iOS freezes the app soon after it leaves the screen, so the bridge closes cleanly and reopens after unlock.
     func lock() {
