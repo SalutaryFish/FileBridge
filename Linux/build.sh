@@ -29,7 +29,7 @@ mkdir -p "$cache"
 plain() { env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG=en_US.UTF-8 "$@"; }
 say() { echo "File-Bridge Linux: $*"; }
 # Quiet when it works, the last part of the log when it does not.
-quiet() { local log; log="$(mktemp)"; if ! "$@" > "$log" 2>&1; then grep -E "error|FAILED" "$log" | head -40; tail -40 "$log"; rm -f "$log"; exit 1; fi; rm -f "$log"; }
+quiet() { local log; log="$(mktemp)"; if ! "$@" > "$log" 2>&1; then grep -iE "error|failed" "$log" | head -40 || true; tail -40 "$log"; rm -f "$log"; exit 1; fi; rm -f "$log"; }
 hash_of() { cat "$@" | shasum -a 256 | cut -c1-16; }
 for tool in git curl meson ninja ld.lld; do
     command -v $tool >/dev/null || { echo "error: $tool is missing. Run: brew install meson ninja libarchive lld llvm" >&2; exit 1; }
