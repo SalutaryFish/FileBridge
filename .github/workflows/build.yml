@@ -22,7 +22,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
+            -destination 'generic/platform=iOS' -derivedDataPath build -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build 2>&1 | tee build.log
       - name: Show errors
         if: failure()
         run: |
