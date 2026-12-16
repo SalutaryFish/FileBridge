@@ -25,6 +25,8 @@ mkdir -p "$cache"
 # Xcode's environment points compilers at the iPhone SDK, which breaks the Mac-side tools.
 plain() { env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" LANG=en_US.UTF-8 "$@"; }
 say() { echo "File-Bridge Linux: $*"; }
+# Quiet when it works, the last part of the log when it does not.
+quiet() { local log; log="$(mktemp)"; if ! "$@" > "$log" 2>&1; then grep -E "error|FAILED" "$log" | head -40; tail -40 "$log"; rm -f "$log"; exit 1; fi; rm -f "$log"; }
 hash_of() { cat "$@" | shasum -a 256 | cut -c1-16; }
 for tool in git curl meson ninja; do
     command -v $tool >/dev/null || { echo "error: $tool is missing. Run: brew install meson ninja libarchive" >&2; exit 1; }
@@ -66,11 +68,11 @@ c_link_args = ['-target', '$target', '-isysroot', '$sdk']
 needs_exe_wrapper = true
 EOF
         say "configuring for $platform"
-        plain meson setup "$ISH_BUILD" "$src" --cross-file "$ISH_BUILD.cross" -Dguest_arch=arm64 -Djit=false --buildtype=release >/dev/null
+        quiet plain meson setup "$ISH_BUILD" "$src" --cross-file "$ISH_BUILD.cross" -Dguest_arch=arm64 -Djit=false --buildtype=release
         echo "$stamp $target" > "$ISH_BUILD/.fb-stamp"
     fi
     say "building for $platform"
-    plain ninja -C "$ISH_BUILD" libish.a libish_emu.a libfakefs.a | tail -1
+    quiet plain ninja -C "$ISH_BUILD" libish.a libish_emu.a libfakefs.a
 fi
 
 # 3. The Linux system: Alpine with a few tools and File-Bridge's helpers, as one archive.
@@ -81,10 +83,10 @@ if [ ! -f "$rootfs" ]; then
         rm -rf "$native"
         lib="$(brew --prefix libarchive 2>/dev/null || true)"
         say "building the emulator for this Mac"
-        plain env PKG_CONFIG_PATH="$lib/lib/pkgconfig" meson setup "$native" "$src" -Dguest_arch=arm64 --buildtype=release >/dev/null
+        quiet plain env PKG_CONFIG_PATH="$lib/lib/pkgconfig" meson setup "$native" "$src" -Dguest_arch=arm64 --buildtype=release
         echo "$stamp" > "$native/.fb-stamp"
     fi
-    plain ninja -C "$native" ish tools/fakefsify | tail -1
+    quiet plain ninja -C "$native" ish tools/fakefsify
     [ -x "$native/tools/fakefsify" ] || { echo "error: fakefsify was not built. Is libarchive installed? brew install libarchive" >&2; exit 1; }
 
     alpine="$cache/$(basename "$ALPINE_URL")"
