@@ -65,6 +65,7 @@ final class WalkTests: XCTestCase {
         see(app.textFields["Search chats"], "chat list"); shot("10-drawer")
         pull(0.7, 0.05)
         XCTAssertFalse(app.textFields["Search chats"].exists, "the list should have closed")
+        XCTAssertFalse(app.debugDescription.contains("value: Find"), "the swipe pressed a button on its way")
         pull(0.8, 0.3, y: 0.935)
         see(text("Bridge is on"), "Bridge after swiping the tab bar")
         pull(0.01, 0.12)

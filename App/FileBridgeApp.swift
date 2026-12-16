@@ -110,11 +110,6 @@ struct TabStrip: View {
                 .accessibilityLabel(t == .review && !app.proposals.isEmpty ? "Review, \(app.proposals.count) waiting" : t.rawValue)
             }
         }
-        // Swipe along the bar to move one tab over.
-        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { v in
-            guard abs(v.translation.width) > 48, abs(v.translation.width) > abs(v.translation.height) * 2 else { return }
-            app.step(v.translation.width < 0 ? 1 : -1)
-        })
         .background(alignment: .top) { C.side.overlay(alignment: .top) { C.line.frame(height: 1) }.ignoresSafeArea(edges: .bottom) }
     }
     private func icon(_ t: AppModel.Tab) -> String {
@@ -202,15 +197,6 @@ struct Drawer: View {
             .background(C.side.ignoresSafeArea())
             .offset(x: (app.drawer - 1) * 312)
         }
-        // Follows the finger back out, from the list or from the dimmed page beside it.
-        .simultaneousGesture(DragGesture(minimumDistance: 16)
-            .onChanged { v in
-                guard -v.translation.width > abs(v.translation.height) else { return }
-                app.drawer = max(0.001, min(1, 1 + v.translation.width / 312))
-            }
-            .onEnded { v in
-                withAnimation(.nav) { app.drawer = app.drawer < 0.65 || v.predictedEndTranslation.width < -220 ? 0 : 1 }
-            })
     }
 
     @ViewBuilder private func row(_ s: ChatSession) -> some View {

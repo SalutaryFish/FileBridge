@@ -2,15 +2,15 @@ import SwiftUI
 
 /// All screens, stacked. The previous one sits underneath, so a back swipe uncovers it under your finger.
 ///
-/// A swipe from the left edge goes back everywhere. A swipe right from the middle of a page also goes
-/// back, except in Chat, where it pulls out the chat list. With nowhere to go back to, both open the list.
+/// Swipe right from the left edge: back, everywhere. Swipe right from the middle: also back, except in
+/// Chat, where it pulls out the chat list. With nowhere to go back to, both open the list.
+/// Swipe along the tab bar: one tab over.
 struct Screens: View {
     @Environment(AppModel.self) private var app
     @State private var drag: CGFloat = 0
     @State private var armed = false
-    /// What the current swipe turned out to be, settled by its first few points.
-    @State private var kind: Kind?
-    private enum Kind { case back, menu, neither }
+    @State private var kind = Kind.none
+    private enum Kind { case none, back, menu, closing, tabs }
     private let menu: CGFloat = 312
 
     var body: some View {
@@ -29,16 +29,9 @@ struct Screens: View {
                         .zIndex(top ? 2 : s == under ? 1 : 0)
                         .allowsHitTesting(top && drag == 0)
                         .accessibilityHidden(!top)
-                        .simultaneousGesture(swipe(width, edge: false))
                 }
-                // The outer edge has its own strip, so back works even where a page handles swipes itself.
-                Color.clear
-                    .frame(width: 20)
-                    .contentShape(Rectangle())
-                    .gesture(swipe(width, edge: true))
-                    .zIndex(3)
-                    .accessibilityHidden(true)
             }
+            .background { SidewaysPan(begin: { begin($0, $1, bottom: geo.frame(in: .global).maxY) }, move: { move($0, width) }, end: { end($0, $1, width) }) }
         }
         .clipped()
         .sensoryFeedback(.impact, trigger: armed) { _, now in now }
@@ -56,42 +49,45 @@ struct Screens: View {
         }
     }
 
-    private func swipe(_ width: CGFloat, edge: Bool) -> some Gesture {
-        DragGesture(minimumDistance: edge ? 6 : 20, coordinateSpace: .global)
-            .onChanged { v in
-                if kind == nil {
-                    let right = v.translation.width > 0 && v.translation.width > abs(v.translation.height) * (edge ? 0.5 : 2)
-                    let back = app.previous != nil && (edge || app.tab != .chat)
-                    kind = !right ? .neither : back ? .back : .menu
-                }
-                let x = max(0, v.translation.width)
-                switch kind {
-                case .menu: app.drawer = min(1, max(0.001, x / menu))
-                case .back:
-                    armed = x > width * 0.3
-                    // The same screen cannot sit under itself. Going back to another chat only nudges it.
-                    drag = app.previous?.screen == app.screen ? min(x * 0.35, 90) : x
-                default: break
+    private func begin(_ start: CGPoint, _ v: CGPoint, bottom: CGFloat) -> Bool {
+        guard drag == 0 else { return false } // the last swipe is still settling
+        if app.drawer > 0 { kind = v.x < 0 ? .closing : .none }
+        else if start.y > bottom { kind = .tabs }
+        else if v.x <= 0 { kind = .none }
+        else { kind = app.previous != nil && (start.x < 24 || app.tab != .chat) ? .back : .menu }
+        return kind != .none
+    }
+    private func move(_ x: CGFloat, _ width: CGFloat) {
+        switch kind {
+        case .menu: app.drawer = min(1, max(0.001, x / menu))
+        case .closing: app.drawer = min(1, max(0.001, 1 + x / menu))
+        case .back:
+            armed = x > width * 0.3
+            // The same screen cannot sit under itself. Going back to another chat only nudges it.
+            drag = max(0, app.previous?.screen == app.screen ? min(x * 0.35, 90) : x)
+        case .tabs, .none: break
+        }
+    }
+    private func end(_ x: CGFloat, _ velocity: CGFloat, _ width: CGFloat) {
+        let was = kind
+        kind = .none
+        armed = false
+        // Where the finger would have come to rest, so a quick flick counts as much as a long drag.
+        let rest = x + velocity * 0.15
+        switch was {
+        case .menu: withAnimation(.nav) { app.drawer = rest > menu * 0.4 ? 1 : 0 }
+        case .closing: withAnimation(.nav) { app.drawer = rest < -menu * 0.3 ? 0 : 1 }
+        case .tabs: if abs(rest) > 60 { app.step(rest < 0 ? 1 : -1) }
+        case .back:
+            if rest < width * 0.4 { withAnimation(.nav) { drag = 0 } }
+            else if app.previous?.screen == app.screen { withAnimation(.nav) { app.back(); drag = 0 } }
+            else {
+                withAnimation(.nav) { drag = width } completion: {
+                    app.back()
+                    drag = 0
                 }
             }
-            .onEnded { v in
-                let was = kind
-                kind = nil
-                armed = false
-                let far = v.translation.width > width * 0.3 || v.predictedEndTranslation.width > width * 0.6
-                switch was {
-                case .menu: withAnimation(.nav) { app.drawer = far ? 1 : 0 }
-                case .back:
-                    if !far { withAnimation(.nav) { drag = 0 } }
-                    else if app.previous?.screen == app.screen { withAnimation(.nav) { app.back(); drag = 0 } }
-                    else {
-                        withAnimation(.nav) { drag = width } completion: {
-                            app.back()
-                            drag = 0
-                        }
-                    }
-                default: break
-                }
-            }
+        case .none: break
+        }
     }
 }
