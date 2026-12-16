@@ -110,13 +110,14 @@ final class LinuxMachine {
         var env = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "HOME": "/root", "LANG": "C.UTF-8",
                    "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONMALLOC": "malloc"]
         env.merge(extra) { $1 }
-        let argv: [CChar] = ["/bin/sh", "-c", first].flatMap { $0.utf8CString }
-        let envp: [CChar] = env.sorted { $0.key < $1.key }.flatMap { (k, v) -> ContiguousArray<CChar> in "\(k)=\(v)".utf8CString } + [0]
+        let argv = Self.cList(["/bin/sh", "-c", first])
+        let envp = Self.cList(env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
         let rootPath = root.path
         #if targetEnvironment(simulator)
         let sockets: String? = nil
         #else
-        let sockets: String? = NSTemporaryDirectory() + "ishsock"
+        // Kept to one letter: the emulator adds numbers, and the whole path must fit in 103 bytes.
+        let sockets: String? = NSTemporaryDirectory() + "s"
         #endif
 
         // The emulator keeps per-thread state, so it starts on a thread of its own.
@@ -144,6 +145,12 @@ final class LinuxMachine {
         Task { try? await Task.sleep(nanoseconds: 30_000_000_000); if self.state == .running { self.starting = false } }
         // The screen may have reported its size before Linux was there to hear it.
         fb_linux_resize(Int32(keys.cols), Int32(keys.rows))
+    }
+
+    /// Strings one after another, each ended by a zero, with one more zero after the last.
+    /// The emulator checks for that final zero and closes the app when it is missing.
+    nonisolated static func cList(_ strings: [String]) -> [CChar] {
+        strings.flatMap { $0.utf8CString } + [0]
     }
 
     /// The Linux system ships packed inside the app. It is unpacked once, on first use.
