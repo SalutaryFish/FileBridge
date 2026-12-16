@@ -1,0 +1,14 @@
+# Builds the app on one of GitHub's Macs, so you can find compile errors without owning a Mac.
+name: Build
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the core
+        run: swift test --package-path Core
+      - name: Build for the simulator
+        run: xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
