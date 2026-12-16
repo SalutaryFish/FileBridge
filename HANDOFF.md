@@ -98,7 +98,7 @@ tries to get around iOS. Picked folders work everywhere.
 
 ## Building and checking
 
-- Core tests, anywhere with Swift 6: `swift test --package-path Core` (49 tests, all pass).
+- Core tests, anywhere with Swift 6: `swift test --package-path Core` (40 tests, all pass).
 - App type-check without a Mac: `tools/typecheck/check.sh` (`fresh` rebuilds the stand-ins).
   Add to the stand-ins in `tools/typecheck/stubs/` whenever the app uses a new Apple API.
 - C bridge syntax check on Linux: with the emulator source in `Linux/ish` (run
