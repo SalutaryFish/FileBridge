@@ -86,7 +86,7 @@ if [ ! -f "$rootfs" ]; then
         rm -rf "$native"
         lib="$(brew --prefix libarchive 2>/dev/null || true)"
         say "building the emulator for this Mac"
-        quiet plain env PKG_CONFIG_PATH="$lib/lib/pkgconfig" meson setup "$native" "$src" -Dguest_arch=arm64 --buildtype=release
+        quiet plain env CC=/usr/bin/clang PKG_CONFIG_PATH="$lib/lib/pkgconfig" meson setup "$native" "$src" -Dguest_arch=arm64 --buildtype=release
         echo "$stamp" > "$native/.fb-stamp"
     fi
     quiet plain ninja -C "$native" ish tools/fakefsify
