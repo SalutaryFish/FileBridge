@@ -67,7 +67,7 @@ final class AppModel {
     @ObservationIgnored private let folder = URL.applicationSupportDirectory.appending(path: "FileBridge")
     @ObservationIgnored private let presence = FaceID()
 
-    init() { store = Accounts(web: web) }
+    init() { store = Accounts(web: web); _ = catcher }
 
     // MARK: Start and lock
 
