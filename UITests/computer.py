@@ -1,7 +1,7 @@
 """Plays the computer: connects with the code from the phone, reads a file, asks to change it."""
 import json, os, sys, time, urllib.request
 D = "/tmp/fb"
-def wait(n, s=240):
+def wait(n, s=900):
     for _ in range(s):
         if os.path.exists(f"{D}/{n}"): return open(f"{D}/{n}").read()
         time.sleep(1)
