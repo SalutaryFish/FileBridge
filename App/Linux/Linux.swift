@@ -37,7 +37,18 @@ final class LinuxMachine {
     }
 
     /// Created once and kept, so the screen and its scrollback survive switching tabs.
-    @ObservationIgnored let view: TerminalView
+    ///
+    /// Made on first use, never while the app is still launching: touch handlers made before iOS
+    /// has set up its touch system stay broken, and the first tap on the terminal closes the app.
+    @ObservationIgnored private(set) lazy var view: TerminalView = {
+        let view = TerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+        view.font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        view.nativeBackgroundColor = UIColor(red: 0.067, green: 0.067, blue: 0.082, alpha: 1)
+        view.nativeForegroundColor = UIColor(red: 0.91, green: 0.91, blue: 0.93, alpha: 1)
+        view.accessibilityIdentifier = "terminal"
+        view.terminalDelegate = keys
+        return view
+    }()
     @ObservationIgnored private let keys = Keys()
     @ObservationIgnored private var filter = TerminalFilter()
     @ObservationIgnored private var buffer = [UInt8](repeating: 0, count: 65_536)
@@ -45,13 +56,7 @@ final class LinuxMachine {
     nonisolated(unsafe) private static weak var shared: LinuxMachine?
 
     init() {
-        view = TerminalView(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
-        view.font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        view.nativeBackgroundColor = UIColor(red: 0.067, green: 0.067, blue: 0.082, alpha: 1)
-        view.nativeForegroundColor = UIColor(red: 0.91, green: 0.91, blue: 0.93, alpha: 1)
-        view.accessibilityIdentifier = "terminal"
         keys.machine = self
-        view.terminalDelegate = keys
         Self.shared = self
         if starting {
             crashed = true
