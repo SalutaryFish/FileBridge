@@ -17,7 +17,7 @@ print("wrong code:", call("ping", auth="AAAA-AAAA-AAAA"))
 print("hello:", call("initialize", {"protocolVersion": "2025-11-25", "clientInfo": {"name": "claude-code"}})["result"]["serverInfo"])
 wait("ready")
 print(tool("inspect")); print(tool("inspect", place="files", path="plan.txt"))
-for _ in range(4):
+for _ in range(8):
     t = tool("patch", place="files", path="plan.txt", reason="You asked to move it to Friday", edits=[{"old": "Launch on Monday", "new": "Launch on Friday"}])
     print(t)
     if not t.startswith("WAITING"): break

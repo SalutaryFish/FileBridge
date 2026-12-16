@@ -68,7 +68,7 @@ struct BridgeView: View {
                 }
                 ForEach(app.addresses, id: \.self) { a in
                     HStack {
-                        Text("\(a.ip):\(Bridge.port)").font(.mono).foregroundStyle(C.ink).textSelection(.enabled)
+                        Text(verbatim: "\(a.ip):\(Bridge.port)").font(.mono).foregroundStyle(C.ink).textSelection(.enabled)
                         Spacer()
                         Text(a.kind == .wifi ? "Wi-Fi" : a.kind == .vpn ? "VPN" : "Hotspot").font(.caption).foregroundStyle(C.faint)
                     }

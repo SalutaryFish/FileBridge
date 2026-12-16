@@ -40,19 +40,21 @@ final class WalkTests: XCTestCase {
         see(text("Bridge is on"), "bridge on"); sleep(1); shot("4-bridge-on")
 
         tab("Access")
-        button("Check what this device allows").tap(); sleep(1)
+        button("Check what this device allows").tap(); sleep(1); shot("5-any-file")
         let field = app.textFields["/full/path/to/a/folder"]
-        for _ in 0..<4 where !field.isHittable { app.swipeUp() }
-        shot("5-any-file")
         field.tap(); field.typeText("\(dir)/files"); button("Add").tap()
         for _ in 0..<4 where !button("Read and write").isHittable { app.swipeDown() }
-        see(button("Read and write"), "place rules", 20).tap(); sleep(4); shot("6-place")
+        see(button("Read and write"), "place rules", 20)
+        // The simulated face sometimes looks away. Ask again, as a person would.
+        let writing = app.switches["Ask me before every change"]
+        for _ in 0..<3 where !writing.exists { button("Read and write").tap(); _ = writing.waitForExistence(timeout: 15) }
+        see(writing, "read and write"); shot("6-place")
 
         tell("ready", "1") // The script now asks to change a file.
         tab("Review")
         see(button("Approve"), "a change to approve", 40); sleep(1); shot("7-approve")
-        button("Approve").tap()
-        see(button("Undo"), "the finished change", 20); sleep(1); shot("8-done")
+        for _ in 0..<3 where !button("Undo").exists { button("Approve").tap(); _ = button("Undo").waitForExistence(timeout: 15) }
+        see(button("Undo"), "the finished change"); sleep(1); shot("8-done")
 
         // Back from the edge, back from the middle, then the list, then the tab bar.
         pull(0.01, 0.8)

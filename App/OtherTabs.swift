@@ -69,6 +69,8 @@ struct AccessView: View {
     @State private var picking = false
     @State private var apps: [InstalledApp] = []
     @State private var reach: String?
+    @State private var find = ""
+    @FocusState private var typing: Bool
     @State private var path = ""
     @State private var open: UUID?
 
@@ -96,10 +98,26 @@ struct AccessView: View {
         }
     }
 
+    /// Apps you installed come before the many that belong to iOS.
+    private var found: [InstalledApp] {
+        let hits = find.isEmpty ? apps : apps.filter { $0.bundleID.localizedCaseInsensitiveContains(find) }
+        return hits.filter { !$0.bundleID.hasPrefix("com.apple.") } + hits.filter { $0.bundleID.hasPrefix("com.apple.") }
+    }
+    private var shown: [InstalledApp] { Array(found.prefix(12)) }
+
     private var device: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Any file on this device").font(.headline).foregroundStyle(C.ink)
             Text("Opens an app's private data by its bundle ID, or any path. This only works where iOS allows it.").font(.subheadline).foregroundStyle(C.dim)
+            HStack(spacing: 8) {
+                TextField("/full/path/to/a/folder", text: $path)
+                    .focused($typing)
+                    .font(.mono).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 12).frame(height: 44)
+                    .background(C.field, in: RoundedRectangle(cornerRadius: 10))
+                Button("Add") { add(String(path.split(separator: "/").last ?? "Device"), .path(path)); path = ""; typing = false }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(C.accent).frame(minWidth: 44, minHeight: 44).disabled(!path.hasPrefix("/"))
+            }
             Button("Check what this device allows") {
                 switch app.installedApps() {
                 case .success(let a):
@@ -111,7 +129,13 @@ struct AccessView: View {
             }
             .buttonStyle(QuietButton())
             if let reach { Text(reach).font(.footnote.weight(.medium)).foregroundStyle(apps.isEmpty ? C.wait : C.ok) }
-            ForEach(apps) { a in
+            if !apps.isEmpty {
+                TextField("Search \(apps.count) apps", text: $find)
+                    .font(.subheadline).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .padding(.horizontal, 12).frame(height: 44)
+                    .background(C.field, in: RoundedRectangle(cornerRadius: 10))
+            }
+            ForEach(shown) { a in
                 Button { add(a.bundleID.split(separator: ".").last.map { $0.capitalized } ?? a.bundleID, .app(bundleID: a.bundleID)) } label: {
                     HStack {
                         Text(a.bundleID).font(.mono).foregroundStyle(C.ink).lineLimit(1).truncationMode(.middle)
@@ -122,14 +146,7 @@ struct AccessView: View {
                 }
                 .buttonStyle(.plain)
             }
-            HStack(spacing: 8) {
-                TextField("/full/path/to/a/folder", text: $path)
-                    .font(.mono).textInputAutocapitalization(.never).autocorrectionDisabled()
-                    .padding(.horizontal, 12).frame(height: 44)
-                    .background(C.field, in: RoundedRectangle(cornerRadius: 10))
-                Button("Add") { add(String(path.split(separator: "/").last ?? "Device"), .path(path)); path = "" }
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(C.accent).frame(minWidth: 44, minHeight: 44).disabled(!path.hasPrefix("/"))
-            }
+            if found.count > shown.count { Text("\(found.count - shown.count) more. Search to narrow it down.").font(.footnote).foregroundStyle(C.faint) }
         }
         .card()
     }
