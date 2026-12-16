@@ -3,15 +3,17 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-16, after commit `37afb8e` (version 0.3.1, not built yet).
+Last updated: 2026-12-16, after building version 0.3.1 (build 5) on the owner's WSM Mac.
 
 ## Status right now
 
 - **Version 0.3** (commit `42807ac`, build 4) is the newest app the owner has. Chat, Bridge,
   Review, Access, Safety work in the Simulator. Linux boots to a shell prompt in the Simulator.
-- **Starting Linux crashes the app on the owner's real iPhone.** Cause unknown. In 0.3, every
-  later visit to the Terminal tab crashed too, because it started Linux by itself.
-- **0.3.1** (commit `37afb8e`) is pushed but never built: Linux no longer restarts after a
+- **Starting Linux crashes the app on the owner's real iPhone.** Cause unknown. It happens at
+  once on tapping Start Linux, run directly, not in LiveContainer. The owner found no
+  `FileBridge-…ips`. In 0.3, every later visit to the Terminal tab crashed too, because it
+  started Linux by itself.
+- **0.3.1** (code from `37afb8e`) is built, not yet tried on the iPhone: Linux no longer restarts after a
   crash, the Terminal tab offers Try again, Set up again and Share the log, and a log is kept
   at `Application Support/FileBridge/linux-log.txt` with each start-up step and, on a crash,
   the signal, address and a backtrace.
@@ -19,21 +21,22 @@ Last updated: 2026-12-16, after commit `37afb8e` (version 0.3.1, not built yet).
   account payments have failed or your spending limit needs to be increased." The repo is
   private, so macOS minutes count ten times. The owner must raise the limit or make the repo
   public. Do not try to work around it.
-- Waiting on the owner for: the iOS crash report (Settings, Privacy & Security, Analytics &
-  Improvements, Analytics Data, newest `FileBridge-…ips`), whether the app runs directly or
-  inside LiveContainer, and the billing fix.
+- Waiting on the owner for: `linux-log.txt` from 0.3.1 (Terminal tab, Share the Linux log), any
+  `JetsamEvent-…` file from the time of the crash, and the billing fix.
 
 ## Next steps
 
-1. Once builds run: re-run Build and Walk for `37afb8e`, send the owner the .ipa.
-2. Get the crash report or `linux-log.txt`, find why Linux crashes on a real iPhone. Suspects,
+1. Once GitHub builds run again: re-run Build and Walk. Until then, build on the WSM Mac (below).
+2. Get `linux-log.txt` from 0.3.1, find why Linux crashes on a real iPhone. Suspects,
    none confirmed:
    - The memory governor: `os_proc_available_memory()` is 0 in the Simulator, so
      `ish_set_anon_page_limit` and `ish_set_memory_status` only ever run on the device.
+     Less likely: it matches the iSH app's own code. iOS ending the app over memory is still open.
    - The boot runs on a `Thread.detachNewThread` thread with a 512 KB stack.
-   - Running inside LiveContainer (other bundle and data paths, other signing).
    - A `die()` inside the emulator, which aborts. The log's last `boot:` line shows how far it got.
    - The guest's address space or code-signing rules on a real device.
+   Separately, `fs/sock.c` writes socket paths into `sun_path` with an unchecked `sprintf`. The
+   iPhone's temporary folder path nearly fills it, so later sockets could overflow. Needs a patch.
 3. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
    server from inside Linux, then runs `install-claude` and `claude --version`.
 4. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
@@ -107,6 +110,14 @@ tries to get around iOS. Picked folders work everywhere.
 - On a Mac: Apple silicon, `brew install meson ninja libarchive lld llvm`, open the project,
   trust SwiftTerm's build plug-in when Xcode asks, then build. The first build fetches the
   emulator and Alpine and takes several minutes. Results are cached in `Linux/.cache`.
+- On the owner's PC: WSM (github.com/mxhm11cr/WSM) runs macOS 26 on an Intel chip, with Xcode.
+  Homebrew refuses Intel, so `Linux/.cache/tools` (ignored by git) is a Python venv with `meson`,
+  `ninja` and `ziglang`, plus an `ld.lld` script that runs `zig ld.lld`. Put its `bin` first on
+  PATH and run the `xcodebuild` line from `build.yml`. Making the Linux system needs Apple
+  silicon, so `linux.aar` from the 0.3 .ipa was copied to the `rootfs-….aar` name `build.sh`
+  expects. That name changes with `build.sh` and `rootfs/`, so copy it again after editing them;
+  if `rootfs/`, the packages or the emulator change, the system itself must be remade elsewhere.
+  This Simulator cannot run the Linux part, which is built for arm64 only.
 - GitHub: every push runs Build and Walk. Put `[skip ci]` in commit messages that change only
   documents. Fetch results with `gh api repos/SalutaryFish/FileBridge/actions/...`.
 
@@ -150,7 +161,9 @@ tries to get around iOS. Picked folders work everywhere.
 
 ## Log
 
-- **2026-12-16, 0.3.1** (`37afb8e`, not built): crash guard, Linux log, recovery buttons,
+- **2026-12-16, 0.3.1 built** on the owner's WSM Mac: version set to 0.3.1 (5), `build.sh` no
+  longer quits silently without Homebrew. Core tests pass. Not yet tried on the iPhone.
+- **2026-12-16, 0.3.1** (`37afb8e`): crash guard, Linux log, recovery buttons,
   after the owner reported crashes when starting Linux on the iPhone. Added this handoff,
   `CLAUDE.md` and `tools/typecheck`.
 - **2026-12-16, 0.3** (`42807ac`): Terminal tab with Alpine Linux in iSH, SwiftTerm,

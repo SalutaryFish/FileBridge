@@ -12,7 +12,7 @@ set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
 
 # The emulator links a small piece of itself for Linux, which needs LLVM's linker.
-for f in lld llvm; do p="$(brew --prefix $f 2>/dev/null)/bin"; [ -d "$p" ] && PATH="$p:$PATH"; done
+for f in lld llvm; do p="$(brew --prefix $f 2>/dev/null || true)"; if [ -n "$p" ] && [ -d "$p/bin" ]; then PATH="$p/bin:$PATH"; fi; done
 
 here="$(cd "$(dirname "$0")" && pwd)"
 ISH_REPO=https://github.com/OpenMinis/ish-arm64
