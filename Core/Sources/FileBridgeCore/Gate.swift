@@ -324,7 +324,13 @@ actor Gate {
             at += 1
         }
         var text = part.joined(separator: "\n")
-        if from > 0 || at < all.count { text += "\n(lines \(from + 1) to \(at) of \(all.count); pass offset \(at) for more)" }
+        if part.isEmpty, offset > 0 {
+            text = "(the file has \(all.count) lines, so there is nothing from offset \(offset) on)"
+        } else if at < all.count {
+            text += "\n(lines \(from + 1) to \(at) of \(all.count); pass offset \(at) for more)"
+        } else if from > 0 {
+            text += "\n(lines \(from + 1) to \(at) of \(all.count); that is the end of the file)"
+        }
         return Injection.wrap(text, path: path, suspicious: bad)
     }
     private static let stamp: DateFormatter = {

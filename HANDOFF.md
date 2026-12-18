@@ -3,7 +3,7 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-18, after the fix for Claude Code's "Illegal instruction" (0.3.4, build 8).
+Last updated: 2026-12-18, after the owner's first test report from the phone (0.3.5, build 9).
 
 ## Status right now
 
@@ -29,18 +29,34 @@ Last updated: 2026-12-18, after the fix for Claude Code's "Illegal instruction" 
   same results as real ARM in 426,600 cases (qemu), no instruction that worked before changes
   path, and `tools/insncheck` finds nothing else Claude Code 2.1.351 or 2.1.353 would stop on.
   **Claude Code runs on the owner's iPhone in 0.3.4** (built by GitHub Actions, 2026-12-18).
+- **The owner tested the gate from Claude Code on the phone** (report: 2026-12-18). Found:
+  1. **Private keys in property lists were shown** (a device pairing record's `private_key`, stored
+     as `<data>`). **0.3.5** masks key names (`private_key`, `seed`, `irk`, …) and any telling key
+     followed by `<data>`. Test: `testKeysInPropertyLists`. That key was already shown to an agent:
+     the owner should treat it as exposed and make a new pairing record.
+  2. Reading past the end said "lines 61 to 60 … pass offset 60". Fixed in 0.3.5.
+  3. Files over 200 MB cannot be read in part (`TOO_LARGE`), e.g. a 273 MB .ipa. Open.
+  4. `df` in Linux shows round numbers for free space. Comes from iOS or the emulator; left as is.
+  5. Linux is slow (a 200,000-step shell loop: 8.4 s), as expected without JIT.
+  Checked and working: path escapes, missing files, unknown places, search, ambiguous and
+  missing edit text, read-only places, no host mounts.
+  Not yet tested: deletes, Face ID approval and the 45-second hold, the 5-file rule, `diff`,
+  databases, and the Chat, Bridge and Terminal screens.
 - GitHub's Build makes the whole .ipa, Linux system included, in about 10 minutes: no need for
   the WSM Mac (the owner dual-boots, and Windows means ending the Linux session).
 
 ## Next steps
 
-1. See how far Claude Code gets on the phone: sign-in, the File-Bridge places, an edit.
+1. Owner: install 0.3.5, then test what the report lists as not yet tested (an approved edit with
+   Face ID, undo, deletes, `diff`, a database).
 2. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
 3. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
    server from inside Linux, then runs `install-claude` and `claude --version`.
-4. After each Claude Code or Codex update, or any "Illegal instruction": run
+4. Large files (report item 3): read part of a file over 200 MB by byte range, and list what is
+   inside a zip or .ipa without reading all of it.
+5. After each Claude Code or Codex update, or any "Illegal instruction": run
    `tools/insncheck/check.sh` (Claude Code) or `check.sh @openai/codex/linux-arm64` on the PC.
-5. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
+6. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
    preparation iOS 26+ needs, see "Research" below), more terminal keys, several shells.
 
 ## The owner
@@ -103,7 +119,7 @@ tries to get around iOS. Picked folders work everywhere.
 
 ## Building and checking
 
-- Core tests, anywhere with Swift 6: `swift test --package-path Core` (40 tests, all pass).
+- Core tests, anywhere with Swift 6: `swift test --package-path Core` (42 tests, all pass).
   In `nix develop` on the Linux PC, Swift does not see Nix's sqlite headers ("'sqlite3.h' file
   not found"). Pass them on: `for f in $NIX_CFLAGS_COMPILE; do a+=(-Xcc $f); done; swift test
   --package-path Core "${a[@]}"`, and for the type-check set `CPATH` to the sqlite `include` folder.
@@ -180,6 +196,9 @@ tries to get around iOS. Picked folders work everywhere.
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-18, 0.3.5**: from the owner's first test report: private keys in property lists
+  (key names, `<data>` values) are masked; reading past the end of a file says so.
 
 - **2026-12-18, 0.3.4**: the emulator runs SQABS/SQNEG, saturating shifts by an immediate and
   vector fixed-point conversions, which Claude Code 2.1.351's Bun needed. Added `tools/insncheck`,

@@ -98,10 +98,22 @@ struct Masker: Codable, Hashable, Sendable {
         let strict = { (names: String, value: String) in
             "\\b[\\w-]*(?:\(names))[\"']?(?:\\s*[:=]\\s*|\\s*</key>\\s*<string>)[\"']?(\(value))"
         }
+        // Key material: `private_key`, `ssh-private-key`, `wallet_seed`, `irk` (Bluetooth and pairing
+        // records). Short names, so only whole words or after `_`/`-`: "quirk" is not one.
+        let keyNames = "private[_-]?key|privkey|signing[_-]?key|seed|irk"
+        let keyed = "\\b(?:[\\w]*[_-])?(?:\(keyNames))\\b[\"']?(?:\\s*[:=]\\s*|\\s*</key>\\s*<string>)[\"']?([^\\s\"'<>,;]{8,})"
+        // A property list keeps bytes as base64 in `<data>`, often over several lines. A key name
+        // containing a telling word is enough there: `LocalIRK`, `DevicePrivateKey`, `auth_token`.
+        let data = { (names: String) in
+            "<key>[^<]*(?:\(names))[^<]*</key>\\s*<data>\\s*([A-Za-z0-9+/=\\s]*[A-Za-z0-9+/=])\\s*</data>"
+        }
         return [
             r("private key", "-----BEGIN [A-Z ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z ]*PRIVATE KEY-----"),
+            r("private key", data(keyNames), 1),
+            r("secret", data("password|passwd|passcode|secret|token|api[_-]?key|auth[_-]?key"), 1),
             r("API key", "\\b(?:sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[A-Z0-9]{16}|xox[abprs]-[A-Za-z0-9-]{10,})"),
             r("sign-in token", "\\beyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{5,}"),
+            r("private key", keyed, 1),
             r("password", strict("password|passwd|passcode|pwd", "[^\\s\"'<>,;]{4,}"), 1),
             r("secret", strict("secret|token|api[_-]?key|auth[_-]?key", "[^\\s\"'<>,;]{8,}"), 1),
             r("passport number", named("passport(?:[ _-]?(?:no|number|num|#))?\\.?", "[A-Z]{0,2}[0-9]{6,9}"), 1),
