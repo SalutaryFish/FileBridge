@@ -54,7 +54,10 @@
             pkgs.perl
             pkgs.ripgrep
             pkgs.coreutils
-          ];
+
+            # tools/insncheck: builds its ARM64 test with zig, runs it in qemu on other computers
+            pkgs.zig
+          ] ++ lib.optionals isLinux [ pkgs.qemu-user ];
 
           # On a Mac, Swift and Clang come from Xcode, which Nix cannot provide.
           swift = lib.optionals isLinux [ pkgs.swift pkgs.swiftPackages.swiftpm ];

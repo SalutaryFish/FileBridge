@@ -3,7 +3,7 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-16, after building version 0.3.3 (build 7) on the owner's WSM Mac.
+Last updated: 2026-12-18, after the fix for Claude Code's "Illegal instruction" (0.3.4, build 8).
 
 ## Status right now
 
@@ -21,15 +21,26 @@ Last updated: 2026-12-16, after building version 0.3.3 (build 7) on the owner's 
   `Application Support/FileBridge/linux-log.txt` with each start-up step and any crash.
 - **GitHub Actions works again.** The owner made the repo public on 2026-12-16. Write nothing here
   or in commits that should not be read by everyone.
-- Waiting on the owner for: whether tapping and typing in the terminal work in 0.3.3 (if not, the log).
+- **Tapping and typing worked in 0.3.3**: the owner got as far as typing `claude`.
+- **Claude Code 2.1.351 stopped with "Illegal instruction"** (Bun 1.5 panic at `sqneg v22.8h`).
+  The emulator lacked a few base ARMv8 NEON instructions: SQABS/SQNEG, saturating shifts by an
+  immediate (SQSHL/UQSHL/SQSHLU), vector fixed-point conversions (SCVTF/UCVTF/FCVTZS/FCVTZU).
+  **0.3.4** adds them in C (`fb_simd.c`, written by `Linux/patch.sh`). Checked on the Linux PC:
+  same results as real ARM in 426,600 cases (qemu), no instruction that worked before changes
+  path, and `tools/insncheck` finds nothing else Claude Code 2.1.351 or 2.1.353 would stop on.
+  Not yet built or tried on the iPhone. Only `patch.sh` changed in `Linux/`, so the WSM Mac only
+  recompiles the emulator: the `rootfs-….aar` name stays the same.
+- Waiting on the owner for: whether `claude` starts in 0.3.4 (if not, the crash text).
 
 ## Next steps
 
-1. Confirm on the iPhone that the terminal can be tapped and typed in with 0.3.3.
-2. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder) once that is confirmed.
+1. Build 0.3.4 on the WSM Mac and confirm on the iPhone that `claude` starts.
+2. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
 3. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
    server from inside Linux, then runs `install-claude` and `claude --version`.
-4. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
+4. After each Claude Code or Codex update, or any "Illegal instruction": run
+   `tools/insncheck/check.sh` (Claude Code) or `check.sh @openai/codex/linux-arm64` on the PC.
+5. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
    preparation iOS 26+ needs, see "Research" below), more terminal keys, several shells.
 
 ## The owner
@@ -85,6 +96,7 @@ tries to get around iOS. Picked folders work everywhere.
 | `Linux/NOTICE.md` | GPLv3 terms of the emulator |
 | `UITests/WalkTests.swift`, `UITests/computer.py` | Simulator walk-through and the fake computer it talks to |
 | `tools/typecheck/` | Type-checks the app without Xcode, against stand-ins for Apple's frameworks |
+| `tools/insncheck/` | Lists the instructions in a Linux program the emulator would stop on; tests `fb_simd.c` in qemu |
 | `.github/workflows/build.yml` | Builds the unsigned .ipa on every push |
 | `.github/workflows/screens.yml` | "Walk": runs the walk-through in the Simulator, keeps screenshots |
 | `flake.nix` | All the tools (`nix develop`). No flake.lock committed yet |
@@ -92,6 +104,10 @@ tries to get around iOS. Picked folders work everywhere.
 ## Building and checking
 
 - Core tests, anywhere with Swift 6: `swift test --package-path Core` (40 tests, all pass).
+  In `nix develop` on the Linux PC, Swift does not see Nix's sqlite headers ("'sqlite3.h' file
+  not found"). Pass them on: `for f in $NIX_CFLAGS_COMPILE; do a+=(-Xcc $f); done; swift test
+  --package-path Core "${a[@]}"`, and for the type-check set `CPATH` to the sqlite `include` folder.
+  On NixOS run the scripts with `bash script.sh`: there is no `/bin/bash`.
 - App type-check without a Mac: `tools/typecheck/check.sh` (`fresh` rebuilds the stand-ins).
   Add to the stand-ins in `tools/typecheck/stubs/` whenever the app uses a new Apple API.
 - C bridge syntax check on Linux: with the emulator source in `Linux/ish` (run
@@ -130,6 +146,15 @@ tries to get around iOS. Picked folders work everywhere.
 - In the Simulator, Face ID matches are faked with `notifyutil -p com.apple.BiometricKit_Sim.pearl.match`.
 - The emulator copies its file database by path, so unpacking the Linux system onto the phone
   is safe: it notices new file IDs and rebuilds its index.
+- "Illegal instruction" from a Linux program means the emulator's decoder (`asbestos/guest-arm64/gen.c`)
+  lacks it. `tools/insncheck/check.sh` compiles that decoder on the Linux PC and scans the whole
+  program in seconds. The emulator reports only FP, NEON, AES, PMULL and atomics (AT_HWCAP 0x11f),
+  so code for other features (SVE, SME, dot product, SHA-3, …) is never chosen and can be ignored.
+  The scan cannot see code a program writes while running (JavaScriptCore's JIT).
+- This emulator fork builds only for Apple systems (macOS-only calls in `fs/`), so it cannot be
+  run on the Linux PC, not even under qemu.
+- Codex 0.179 still has 3 words of `prfm #24` (an unassigned prefetch, a no-op on real CPUs, likely
+  data). If Codex ever stops on one, make the decoder treat unassigned PRFM types as no-ops.
 - iSH let Linux programs `mount -t real` any host folder. `patch.sh` removes that, or Linux
   could read and rewrite File-Bridge's own rules.
 
@@ -155,6 +180,10 @@ tries to get around iOS. Picked folders work everywhere.
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-18, 0.3.4**: the emulator runs SQABS/SQNEG, saturating shifts by an immediate and
+  vector fixed-point conversions, which Claude Code 2.1.351's Bun needed. Added `tools/insncheck`,
+  zig and qemu in `flake.nix`. Not yet built or tried on the iPhone.
 
 - **2026-12-16, 0.3.3**: fixed the crash when tapping the terminal. Repo made public. Built on the
   WSM Mac, not yet tried on the iPhone.
