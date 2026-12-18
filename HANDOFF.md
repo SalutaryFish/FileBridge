@@ -28,13 +28,13 @@ Last updated: 2026-12-18, after the fix for Claude Code's "Illegal instruction" 
   **0.3.4** adds them in C (`fb_simd.c`, written by `Linux/patch.sh`). Checked on the Linux PC:
   same results as real ARM in 426,600 cases (qemu), no instruction that worked before changes
   path, and `tools/insncheck` finds nothing else Claude Code 2.1.351 or 2.1.353 would stop on.
-  Not yet built or tried on the iPhone. Only `patch.sh` changed in `Linux/`, so the WSM Mac only
-  recompiles the emulator: the `rootfs-….aar` name stays the same.
-- Waiting on the owner for: whether `claude` starts in 0.3.4 (if not, the crash text).
+  **Claude Code runs on the owner's iPhone in 0.3.4** (built by GitHub Actions, 2026-12-18).
+- GitHub's Build makes the whole .ipa, Linux system included, in about 10 minutes: no need for
+  the WSM Mac (the owner dual-boots, and Windows means ending the Linux session).
 
 ## Next steps
 
-1. Build 0.3.4 on the WSM Mac and confirm on the iPhone that `claude` starts.
+1. See how far Claude Code gets on the phone: sign-in, the File-Bridge places, an edit.
 2. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
 3. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
    server from inside Linux, then runs `install-claude` and `claude --version`.
@@ -183,7 +183,7 @@ tries to get around iOS. Picked folders work everywhere.
 
 - **2026-12-18, 0.3.4**: the emulator runs SQABS/SQNEG, saturating shifts by an immediate and
   vector fixed-point conversions, which Claude Code 2.1.351's Bun needed. Added `tools/insncheck`,
-  zig and qemu in `flake.nix`. Not yet built or tried on the iPhone.
+  zig and qemu in `flake.nix`. Runs on the iPhone.
 
 - **2026-12-16, 0.3.3**: fixed the crash when tapping the terminal. Repo made public. Built on the
   WSM Mac, not yet tried on the iPhone.
