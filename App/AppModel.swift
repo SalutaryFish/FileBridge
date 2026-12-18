@@ -17,8 +17,12 @@ struct LiveRun {
 final class AppModel {
     enum Tab: String, CaseIterable { case chat = "Chat", terminal = "Terminal", bridge = "Bridge", review = "Review", access = "Access", safety = "Safety" }
 
-    /// One full screen. Accounts sits on top of the tabs but is a place like any other.
-    enum Screen: Hashable { case tab(Tab), accounts }
+    /// One full screen. Accounts sits on top of the tabs but is a place like any other. A folder or
+    /// file of a place opens on top too, so a back swipe walks up through the folders.
+    enum Screen: Hashable {
+        case tab(Tab), accounts, folder(place: UUID, path: String), file(place: UUID, path: String)
+        var isFiles: Bool { switch self { case .folder, .file: true; default: false } }
+    }
     struct Spot: Hashable { var screen: Screen; var chat: UUID? }
 
     // Screen state
@@ -98,6 +102,8 @@ final class AppModel {
         if s.chat.map({ index($0) != nil }) ?? false { currentID = s.chat }
         screen = s.screen
         if !visited.contains(s.screen) { visited.append(s.screen) }
+        // Folders and files you left behind close, so the next visit shows them as they are now.
+        visited.removeAll { v in v.isFiles && v != screen && !trail.contains { $0.screen == v } }
     }
     func go(_ s: Screen, chat: UUID? = nil) {
         let next = Spot(screen: s, chat: chat ?? currentID)
@@ -123,6 +129,7 @@ final class AppModel {
         go(all[i + by])
     }
     private func load() async {
+        Files.clearOldCopies()
         do {
             let chats = folder.appending(path: "chats")
             try FileManager.default.createDirectory(at: chats, withIntermediateDirectories: true)
@@ -368,6 +375,18 @@ final class AppModel {
     }
 
     // MARK: Access and safety
+
+    // MARK: Your files
+
+    /// For the file viewer: you see a place as it is, without the agents' rules or masks.
+    func browse(_ place: UUID, _ path: String) async throws -> (entries: [FileEntry], more: Bool) {
+        guard let gate else { throw GateError(.notReachable, "Unlock File-Bridge first.") }
+        return try await gate.browse(place, path)
+    }
+    func look(_ place: UUID, _ path: String) async throws -> (data: Data, stamp: FileStamp) {
+        guard let gate else { throw GateError(.notReachable, "Unlock File-Bridge first.") }
+        return try await gate.look(place, path)
+    }
 
     func act(_ work: (Gate) async throws -> String?) async {
         guard let gate else { return }

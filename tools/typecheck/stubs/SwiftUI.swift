@@ -60,7 +60,7 @@ public struct Font: Hashable, Sendable { public enum TextStyle { case largeTitle
  public static let largeTitle = Font(), title = Font(), title2 = Font(), title3 = Font(), headline = Font(), subheadline = Font(), body = Font(), callout = Font(), footnote = Font(), caption = Font(), caption2 = Font() }
 public struct HorizontalAlignment { public static let leading = Self(), center = Self(), trailing = Self() }
 public struct VerticalAlignment { public static let top = Self(), center = Self(), bottom = Self(), firstTextBaseline = Self() }
-public struct Alignment { public static let leading = Self(), center = Self(), trailing = Self(), top = Self(), bottom = Self(), topTrailing = Self() }
+public struct Alignment { public static let leading = Self(), center = Self(), trailing = Self(), top = Self(), bottom = Self(), topTrailing = Self(), topLeading = Self() }
 public struct UnitPoint { public static let top = Self(), bottom = Self(), center = Self() }
 public enum Edge { case top, leading, bottom, trailing
  public struct Set: OptionSet { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let top = Set(rawValue: 1), leading = Set(rawValue: 2), bottom = Set(rawValue: 4), trailing = Set(rawValue: 8), horizontal = Set(rawValue: 10), vertical = Set(rawValue: 5), all = Set(rawValue: 15) } }

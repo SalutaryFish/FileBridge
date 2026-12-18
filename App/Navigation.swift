@@ -47,6 +47,8 @@ struct Screens: View {
         case .tab(.review): ReviewView()
         case .tab(.access): AccessView()
         case .tab(.safety): SafetyView()
+        case .folder(let place, let path): FolderView(place: place, path: path)
+        case .file(let place, let path): FileView(place: place, path: path)
         }
     }
 

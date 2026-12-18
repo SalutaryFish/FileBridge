@@ -125,18 +125,21 @@ struct PageTitle: View {
     @Environment(AppModel.self) private var app
     var title: String
     var detail: String
+    /// Buttons on the right, for screens that have their own.
+    var trailing: AnyView? = nil
     var body: some View {
         HStack(spacing: 4) {
-            if app.screen == .accounts, app.previous != nil {
+            if app.tab == nil, app.previous != nil {
                 IconButton(icon: "chevron.left", label: "Back") { withAnimation(.nav) { app.back() } }
             } else {
                 IconButton(icon: "sidebar.left", label: "Chats") { withAnimation(.nav) { app.drawer = 1 } }
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.headline).foregroundStyle(C.ink)
-                Text(detail).font(.caption).foregroundStyle(C.faint).lineLimit(1)
+                Text(detail).font(.caption).foregroundStyle(C.faint).lineLimit(1).truncationMode(.head)
             }
             Spacer()
+            if let trailing { trailing }
         }
         .padding(.horizontal, 8)
         .frame(height: 52)

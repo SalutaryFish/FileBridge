@@ -45,13 +45,23 @@ struct ReviewView: View {
 struct ChangeRow: View {
     @Environment(AppModel.self) private var app
     var change: Snapshot
+    /// The place the change was in, while it still exists and the file is there to open.
+    private var place: UUID? {
+        guard change.kind != .delete || change.undone else { return nil }
+        return app.gateState.places.first { $0.id == change.placeID }?.id
+    }
     var body: some View {
         HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(change.kind.verb) \(change.path)").font(.subheadline).foregroundStyle(C.ink).lineLimit(1).truncationMode(.middle)
-                Text("\(change.agent) in \(change.placeName), \(change.time.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(C.faint).lineLimit(1)
+            Button { if let place { app.go(.file(place: place, path: change.path)) } } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(change.kind.verb) \(change.path)").font(.subheadline).foregroundStyle(place == nil ? C.ink : C.accent).lineLimit(1).truncationMode(.middle)
+                    Text("\(change.agent) in \(change.placeName), \(change.time.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(C.faint).lineLimit(1)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            Spacer()
+            .buttonStyle(.plain)
+            .disabled(place == nil)
             if change.undone { Text("Undone").font(.footnote).foregroundStyle(C.faint) } else {
                 Button("Undo") { Task { await app.act { try await $0.undo(change.id) } } }
                     .font(.footnote.weight(.semibold)).foregroundStyle(C.accent).frame(minWidth: 44, minHeight: 44)
@@ -186,19 +196,22 @@ struct PlaceCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button { open = isOpen ? nil : place.id } label: {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(place.name).font(.headline).foregroundStyle(C.ink)
-                        Text(place.source.label).font(.monoSmall).foregroundStyle(C.faint).lineLimit(1).truncationMode(.middle)
+            HStack(spacing: 4) {
+                Button { open = isOpen ? nil : place.id } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(place.name).font(.headline).foregroundStyle(C.ink)
+                            Text(place.source.label).font(.monoSmall).foregroundStyle(C.faint).lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer()
+                        Text(place.permission.title).font(.footnote.weight(.medium)).foregroundStyle(place.permission == .off ? C.faint : C.accent)
+                        Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(C.faint)
                     }
-                    Spacer()
-                    Text(place.permission.title).font(.footnote.weight(.medium)).foregroundStyle(place.permission == .off ? C.faint : C.accent)
-                    Image(systemName: isOpen ? "chevron.up" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(C.faint)
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                IconButton(icon: "folder", label: "Browse \(place.name)") { app.go(.folder(place: place.id, path: "")) }
             }
-            .buttonStyle(.plain)
             if isOpen { rules }
         }
         .card()

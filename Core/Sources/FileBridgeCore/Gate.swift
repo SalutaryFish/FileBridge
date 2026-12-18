@@ -153,6 +153,37 @@ actor Gate {
         state.log.add(session: nil, agent: "You", action: "remove place", place: p.name, path: "", result: "OK")
         try save()
     }
+    // MARK: The owner's own look
+
+    /// What one folder of a place holds, for the owner's file viewer. The owner sees all the place
+    /// reaches, whatever the agents' rules say, and nothing is masked or logged: it never leaves
+    /// the phone. Links are still never followed, and File-Bridge's own data stays closed.
+    func browse(_ placeID: UUID, _ path: String) throws -> (entries: [FileEntry], more: Bool) {
+        let place = try ownersPlace(placeID)
+        let p = try SafeFiles.normal(path)
+        let (files, root) = try openFiles(place, p)
+        defer { root.close() }
+        let found = try files.list(p, depth: 1, limit: 5000) { [own] in
+            let f = (files.root + "/" + $0).lowercased()
+            return f == own || f.hasPrefix(own + "/")
+        }
+        return (found.entries.sorted { ($0.kind == .folder ? 0 : 1, $0.path.lowercased()) < ($1.kind == .folder ? 0 : 1, $1.path.lowercased()) }, found.more)
+    }
+    /// One file of a place as it is on disk, for the owner's file viewer. See `browse`.
+    func look(_ placeID: UUID, _ path: String, limit: Int = 200_000_000) throws -> (data: Data, stamp: FileStamp) {
+        let place = try ownersPlace(placeID)
+        let p = try SafeFiles.normal(path)
+        let (files, root) = try openFiles(place, p)
+        defer { root.close() }
+        return try files.read(p, limit: limit)
+    }
+    private func ownersPlace(_ id: UUID) throws -> Place {
+        guard let place = state.places.first(where: { $0.id == id }) else {
+            throw GateError(.unknownPlace, "This place was removed.")
+        }
+        return place
+    }
+
     /// Things worth a line in the log that are not file requests, like a computer connecting.
     func record(_ agent: String, _ action: String, _ place: String, _ result: String) {
         state.log.add(session: nil, agent: agent, action: action, place: place, path: "", result: result)

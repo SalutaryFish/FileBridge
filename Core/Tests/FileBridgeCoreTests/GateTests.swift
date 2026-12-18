@@ -181,6 +181,32 @@ final class GateTests: XCTestCase {
         no(saved.contains("X1234567") || saved.contains("hunter22"))
     }
 
+    func testOwnersLook() async throws {
+        try put("notes/id.txt", "password = hunter22\n")
+        try put("b.txt", "x")
+        try FileManager.default.createSymbolicLink(atPath: files.path + "/link", withDestinationPath: base.path)
+        // The owner sees everything, even with the place closed to agents, and unmasked.
+        place.permission = .off
+        try await gate.savePlace(place)
+        let top = try await gate.browse(place.id, "")
+        eq(top.entries.map(\.path), ["notes", "b.txt", "link"])   // folders first
+        eq(top.entries.last?.kind, .link)
+        eq(try await gate.browse(place.id, "notes").entries.map(\.path), ["notes/a.txt", "notes/id.txt"])
+        eq(String(decoding: try await gate.look(place.id, "notes/id.txt").data, as: UTF8.self), "password = hunter22\n")
+        // Links are not followed, paths cannot climb out, and nothing goes in the log.
+        let logged = await gate.state.log.entries.count
+        do { _ = try await gate.look(place.id, "link/store/gate.json"); XCTFail("followed a link") } catch {}
+        do { _ = try await gate.browse(place.id, "../"); XCTFail("climbed out") } catch {}
+        do { _ = try await gate.look(place.id, "notes/a.txt", limit: 3); XCTFail("read past the limit") } catch {}
+        eq(await gate.state.log.entries.count, logged)
+        // File-Bridge's own data stays closed, even inside a place that holds it.
+        let wide = Place(name: "All", source: .path(base.path), permission: .off)
+        try await gate.savePlace(wide)
+        eq(try await gate.browse(wide.id, "").entries.map(\.path), ["data"])
+        do { _ = try await gate.look(wide.id, "store/gate.json"); XCTFail("read own data") } catch {}
+        do { _ = try await gate.browse(UUID(), ""); XCTFail("unknown place") } catch {}
+    }
+
     func testReadingToTheEnd() async throws {
         try put("notes/long.txt", (1...60).map { "line \($0)" }.joined(separator: "\n"))
         var t = text(await call("inspect", ["place": "Notes", "path": "notes/long.txt", "offset": 50]))

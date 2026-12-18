@@ -56,9 +56,21 @@ final class WalkTests: XCTestCase {
         for _ in 0..<3 where !button("Undo").exists { button("Approve").tap(); _ = button("Undo").waitForExistence(timeout: 15) }
         see(button("Undo"), "the finished change"); sleep(1); shot("8-done")
 
+        // The changed file opens from Review, as it is now, and a back swipe returns.
+        text("Edit plan.txt").tap()
+        let shown = see(app.textViews.firstMatch, "the file viewer", 20)
+        XCTAssertTrue((shown.value as? String ?? "").contains("Launch on Friday"), "the viewer shows the edited file"); shot("8b-file")
+        pull(0.01, 0.8)
+        see(button("Undo"), "Review after leaving the file")
+
         // Back from the edge, back from the middle, then the list, then the tab bar.
         pull(0.01, 0.8)
         see(text("What agents may open, and how"), "Access after an edge swipe"); shot("9-back-edge")
+        // Browsing a place, and back.
+        button("Browse files").tap()
+        see(text("plan.txt"), "the folder viewer", 20); sleep(1); shot("9b-folder")
+        pull(0.01, 0.8)
+        see(text("What agents may open, and how"), "Access after leaving the folder")
         pull(0.4, 0.95)
         see(text("Bridge is on"), "Bridge after a swipe from the middle")
         tab("Chat"); pull(0.3, 0.95)

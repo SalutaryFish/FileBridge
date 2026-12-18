@@ -38,6 +38,12 @@ Last updated: 2026-12-18, after the owner's first test report from the phone (0.
   3. Files over 200 MB cannot be read in part (`TOO_LARGE`), e.g. a 273 MB .ipa. Open.
   4. `df` in Linux shows round numbers for free space. Comes from iOS or the emulator; left as is.
   5. Linux is slow (a 200,000-step shell loop: 8.4 s), as expected without JIT.
+  6. (Asked for) **a file viewer**, so files need not be opened in the Files app. 0.3.5 adds one:
+     a folder button on each place in Access, and each change in Review opens its file. Text,
+     property lists and databases show in the app with Find; anything else in Quick Look; Share on
+     every file. The owner sees all the place reaches, unmasked and unlogged (it never leaves the
+     phone); links are not followed and File-Bridge's own data stays closed (`Gate.browse`/`look`).
+     Type-checked and in the Walk test; not yet built.
   Checked and working: path escapes, missing files, unknown places, search, ambiguous and
   missing edit text, read-only places, no host mounts.
   Not yet tested: deletes, Face ID approval and the 45-second hold, the 5-file rule, `diff`,
@@ -47,7 +53,7 @@ Last updated: 2026-12-18, after the owner's first test report from the phone (0.
 
 ## Next steps
 
-1. Owner: install 0.3.5, then test what the report lists as not yet tested (an approved edit with
+1. Owner: install 0.3.5, try the file viewer, then test what the report lists as not yet tested (an approved edit with
    Face ID, undo, deletes, `diff`, a database).
 2. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
 3. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
@@ -105,6 +111,7 @@ tries to get around iOS. Picked folders work everywhere.
 | `Core/.../TerminalFilter.swift` | Catches "open this link" messages from Linux |
 | `App/` | SwiftUI screens, Keychain, Face ID, folder picking, network listeners |
 | `App/Navigation.swift`, `App/Swipe.swift` | Screen stack and the window-wide swipe handling |
+| `App/FilesView.swift` | Your own file viewer: folders, text, databases, Quick Look, Share |
 | `App/Linux/` | C bridge to the emulator (`LinuxBridge.c`), `Linux.swift`, bridging header |
 | `App/TerminalTab.swift` | Terminal tab, SwiftTerm view, in-app Safari for sign-in |
 | `Linux/build.sh`, `Linux/patch.sh` | Fetch, patch and build the emulator, make the Linux system |
@@ -119,7 +126,7 @@ tries to get around iOS. Picked folders work everywhere.
 
 ## Building and checking
 
-- Core tests, anywhere with Swift 6: `swift test --package-path Core` (42 tests, all pass).
+- Core tests, anywhere with Swift 6: `swift test --package-path Core` (43 tests, all pass).
   In `nix develop` on the Linux PC, Swift does not see Nix's sqlite headers ("'sqlite3.h' file
   not found"). Pass them on: `for f in $NIX_CFLAGS_COMPILE; do a+=(-Xcc $f); done; swift test
   --package-path Core "${a[@]}"`, and for the type-check set `CPATH` to the sqlite `include` folder.
@@ -198,7 +205,8 @@ tries to get around iOS. Picked folders work everywhere.
 ## Log
 
 - **2026-12-18, 0.3.5**: from the owner's first test report: private keys in property lists
-  (key names, `<data>` values) are masked; reading past the end of a file says so.
+  (key names, `<data>` values) are masked; reading past the end of a file says so. A file viewer
+  for the owner (`App/FilesView.swift`), from Access and Review, also in the Walk test.
 
 - **2026-12-18, 0.3.4**: the emulator runs SQABS/SQNEG, saturating shifts by an immediate and
   vector fixed-point conversions, which Claude Code 2.1.351's Bun needed. Added `tools/insncheck`,
