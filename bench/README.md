@@ -19,10 +19,21 @@ It takes a minute or two and prints a table as it goes. Keep the app on screen t
 iOS pauses apps in the background. For a fair test, run both with the same battery state (Low Power
 Mode off, ideally plugged in), one right after the other.
 
-Each run saves `results/<label>-<date>.tsv`. To keep it in the repo:
+Each run saves `results/<label>-<date>.tsv`. To send it to GitHub with `gh` (Alpine:
+`apk add github-cli`, then `gh auth login` once):
 
 ```sh
-git add results && git commit -m "bench: filebridge results" && git push
+f=$(ls -t results/*.tsv | head -1)
+gh api -X PUT "repos/SalutaryFish/FileBridge/contents/bench/$f" \
+  -f message="bench: $(basename "$f")" -f content="$(base64 < "$f" | tr -d '\n')"
+```
+
+That uploads the newest results file as its own commit, with no git setup. Run `git pull` before the
+next run. Or let git use gh's login once, after which `git push` works as usual:
+
+```sh
+gh auth setup-git
+git add results && git commit -m "bench results" && git push
 ```
 
 ## Compare two runs
