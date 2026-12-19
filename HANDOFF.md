@@ -3,17 +3,21 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-19, while switching Linux from iSH to SwiptermKit (0.4.0, build 10, branch `swiptermkit`).
+Last updated: 2026-12-19, after merging the switch to SwiptermKit (0.4.0, build 10) into `main`.
 
 ## Status right now
 
-- **Switching Linux to SwiptermKit (0.4.0), on branch `swiptermkit`, not merged.** The owner ran
-  `bench/` on the phone: Swipterm's engine was 4.7x faster overall than iSH-arm64, and 7 to 60x
-  faster at files, processes and threads (results in `bench/results/`); they also prefer its
-  terminal. Done: SwiptermKit as a Swift package (exact `0.2.2026120804`, prebuilt frameworks with
-  checksums, no Go or kernel build), new `App/Linux/Linux.swift`, helpers in `LinuxFiles.swift`,
-  iSH and its build removed, type-check passes. Waiting on GitHub's Build and Walk for that branch.
-  Merge into `main` only once Walk boots Linux in the Simulator and reaches the Bridge.
+- **Linux runs on SwiptermKit since 0.4.0, merged into `main`.** The owner ran `bench/` on the
+  phone: Swipterm's engine was 4.7x faster overall than iSH-arm64, and 7 to 60x faster at files,
+  processes and threads (`bench/results/`); they also prefer its terminal. In the Walk (iOS
+  Simulator), Linux is set up from Alpine, `fb-setup` installs the tools, Linux reaches the Bridge
+  through 100.115.92.1 and lists the places, and Claude Code 2.1.353 installs and runs. Not yet tried
+  on the iPhone. Lessons from getting there:
+  - SwiptermKit's login keeps only TERM, COLORTERM, LANG, LANGUAGE, BROWSER, TZ and LC_*; other
+    variables are dropped. The Bridge's URL and code go in `/etc/filebridge-bridge.env` (0600),
+    written at every boot, and the profile reads it.
+  - The disk builder is `LinuxRootImageBuilder`; `LinuxRootImage` only describes an image.
+  - Setup time varies with the network, so the Walk waits for it before typing.
 - 0.3.5 (file viewer, private keys masked) is on `main`, built, and installed by the owner.
 - Walk once missed the edge swipe back from the file viewer (text view under the finger); it passed
   on the next swipe. The test now swipes again once. Ask the owner whether swiping back from a file
@@ -64,8 +68,8 @@ Last updated: 2026-12-19, while switching Linux from iSH to SwiptermKit (0.4.0, 
 
 ## Next steps
 
-1. **Finish the SwiptermKit switch** (branch `swiptermkit`): get Build and Walk green, merge, then the
-   owner installs 0.4.0, reinstalls Claude Code in the new Linux and reruns `bench/bench-arm64 -l filebridge-0.4`.
+1. **Owner: install 0.4.0**, start Linux (first start downloads Alpine and the tools), reinstall
+   Claude Code and sign in, then run `bench/bench-arm64 -l filebridge-0.4` and push the result.
    Then, in this order: JIT as an opt-in when StikDebug starts the app with `universal.js`
    (`LinuxRuntime.prepareJIT()`, only when `CS_DEBUGGED` is set, else `brk` kills the app); the
    increased-memory entitlement (Swipterm lifts the limit with a private call; use the official
