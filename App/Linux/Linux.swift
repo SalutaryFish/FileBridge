@@ -307,10 +307,23 @@ enum Alpine {
     static let url = URL(string: "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.3-aarch64.tar.gz")!
     static let sha256 = "ead8a4b37867bd19e7417dd078748e2312c0aea364403d96758d63ea8ff261ea"
 
+    /// Gives up on a stalled download after a while and tries again, up to three times.
     static func download(to folder: URL) async throws -> URL {
-        let (temp, response) = try await URLSession.shared.download(from: url)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw GateError(.ioFailed, "Alpine Linux could not be downloaded. Check the internet connection.")
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 60
+        config.timeoutIntervalForResource = 300
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        var temp: URL?
+        for attempt in 1...3 {
+            if let (file, response) = try? await session.download(from: url), (response as? HTTPURLResponse)?.statusCode == 200 {
+                temp = file
+                break
+            }
+            if attempt < 3 { try await Task.sleep(nanoseconds: 3_000_000_000) }
+        }
+        guard let temp else {
+            throw GateError(.ioFailed, "Alpine Linux could not be downloaded. Check the internet connection and try again.")
         }
         let data = try Data(contentsOf: temp, options: .mappedIfSafe)
         let sum = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

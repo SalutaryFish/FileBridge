@@ -92,7 +92,11 @@ final class WalkTests: XCTestCase {
         // Linux on the phone: reach File-Bridge from inside it, then install and run the real Claude Code.
         tab("Terminal")
         see(button("Start Linux"), "Start Linux").tap()
+        // Setting up downloads Alpine and makes the disk; how long that takes depends on the network.
+        let settingUp = text("Setting up happens once and needs the internet.")
+        for _ in 0..<120 where settingUp.exists { sleep(5); shot("13a-setting-up") }
         let term = see(app.descendants(matching: .any).matching(identifier: "terminal").firstMatch, "the terminal", 120)
+        for _ in 0..<24 where !term.isHittable { sleep(5) }
         sleep(15); shot("13-terminal")
         term.tap(); sleep(2)
         app.typeText("curl -s -H \"Authorization: Bearer $FB_MCP_CODE\" -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect\",\"arguments\":{}}}' \"$FB_MCP_URL\" | curl -s --data-binary @- http://100.115.92.1:9999/places\n")
