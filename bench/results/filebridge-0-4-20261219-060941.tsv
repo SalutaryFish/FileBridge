@@ -1,0 +1,42 @@
+#label	filebridge-0-4
+#date	2026-12-19 06:09:41 +0000
+#bench	1
+#kernel	Linux 6.12.120-swipterm aarch64
+#distro	"Alpine Linux v3.21"
+#cpus	6
+#cpu	0x001
+#memory	2426720 kB
+#libc	not glibc (musl?)
+#compiler	Clang 22.1.8
+#budget	1.00
+test	group	unit	cold_per_s	warm_per_s	spread	runs	note
+int_arith	compute	ops	8.28286e+07	2.44379e+08	1.042	5	
+float_math	compute	ops	1.20186e+08	1.20144e+08	1.034	5	
+calls	compute	calls	1.34334e+08	1.67054e+08	1.011	4	
+interpreter	compute	ops	5.18415e+07	6.59562e+07	1.011	3	
+branches	compute	ops	1.13328e+08	1.06604e+08	1.029	5	
+vector	compute	elems	2.28348e+08	2.28627e+08	1.046	4	
+memcpy	memory	B	6.00241e+09	5.65968e+09	1.005	3	
+memset	memory	B	7.35655e+09	8.02396e+09	1.018	4	
+mem_latency	memory	loads	2.36988e+07	2.82189e+07	1.011	5	
+malloc	memory	ops	8.19868e+06	9.75144e+06	1.021	4	
+search	memory	B	2.47603e+08	2.46057e+08	1.023	4	
+hash	memory	B	2.75772e+08	2.60173e+08	1.021	4	
+sort	memory	elems	1.99158e+06	1.9999e+06	1.034	5	
+page_faults	memory	pages	1.45986e+06	7.43785e+06	1.027	4	
+syscall	system	calls	7.28597e+06	7.82274e+06	1.011	4	
+clock	system	calls	1.96479e+07	1.791e+07	1.009	5	
+pipe_pingpong	system	trips	294298	597743	1.006	3	
+pipe_stream	system	B	4.13844e+09	1.71572e+10	1.011	5	
+fork	processes	procs	7920.01	21758.1	1.006	5	
+exec	processes	progs	1822.9	4221.39	1.032	4	
+shell_loop	processes	loops	23999	25561.3	1.067	4	
+thread_start	threads	thrds	81995.1	124478	1.017	4	
+mutex	threads	locks	5.41608e+06	3.19641e+06	1.022	4	
+all_cpus	threads	ops	3.97318e+08	5.10745e+08	1.284	5	
+small_files	files	files	66015.5	172408	1.026	5	
+stat	files	calls	186299	579130	1.024	3	
+list_dir	files	ents	210331	9.24648e+06	1.025	5	
+big_file	files	B	3.6551e+09	2.21626e+09	1.015	3	
+jit	jit	ops	131912	129140	1.026	3	
+#seconds	50.3
