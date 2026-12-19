@@ -15,6 +15,9 @@ Last updated: 2026-12-19, while switching Linux from iSH to SwiptermKit (0.4.0, 
   iSH and its build removed, type-check passes. Waiting on GitHub's Build and Walk for that branch.
   Merge into `main` only once Walk boots Linux in the Simulator and reaches the Bridge.
 - 0.3.5 (file viewer, private keys masked) is on `main`, built, and installed by the owner.
+- Walk once missed the edge swipe back from the file viewer (text view under the finger); it passed
+  on the next swipe. The test now swipes again once. Ask the owner whether swiping back from a file
+  ever fails on the phone; if so, look at UITextView's own gestures against `App/Swipe.swift`.
 - **Version 0.3.2** (build 6) is the newest app the owner has run on the iPhone. Chat, Bridge,
   Review, Access, Safety work in the Simulator. Linux boots to a shell prompt in the Simulator.
 - **Starting Linux works on the owner's iPhone since 0.3.2.** Their log reaches `boot: running`.

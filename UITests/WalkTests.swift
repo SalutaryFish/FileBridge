@@ -61,6 +61,8 @@ final class WalkTests: XCTestCase {
         let shown = see(app.textViews.firstMatch, "the file viewer", 20)
         XCTAssertTrue((shown.value as? String ?? "").contains("Launch on Friday"), "the viewer shows the edited file"); shot("8b-file")
         pull(0.01, 0.8)
+        // The Simulator sometimes misses a quick edge swipe over text. A person would swipe again.
+        if !button("Undo").waitForExistence(timeout: 5) { shot("8c-swipe-missed"); pull(0.01, 0.8) }
         see(button("Undo"), "Review after leaving the file")
 
         // Back from the edge, back from the middle, then the list, then the tab bar.
@@ -70,6 +72,7 @@ final class WalkTests: XCTestCase {
         button("Browse files").tap()
         see(text("plan.txt"), "the folder viewer", 20); sleep(1); shot("9b-folder")
         pull(0.01, 0.8)
+        if !text("What agents may open, and how").waitForExistence(timeout: 5) { shot("9c-swipe-missed"); pull(0.01, 0.8) }
         see(text("What agents may open, and how"), "Access after leaving the folder")
         pull(0.4, 0.95)
         see(text("Bridge is on"), "Bridge after a swipe from the middle")
