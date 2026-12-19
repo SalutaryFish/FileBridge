@@ -11,8 +11,11 @@ Last updated: 2026-12-19, after merging the switch to SwiptermKit (0.4.0, build 
   phone: Swipterm's engine was 4.7x faster overall than iSH-arm64, and 7 to 60x faster at files,
   processes and threads (`bench/results/`); they also prefer its terminal. In the Walk (iOS
   Simulator), Linux is set up from Alpine, `fb-setup` installs the tools, Linux reaches the Bridge
-  through 100.115.92.1 and lists the places, and Claude Code 2.1.353 installs and runs. Not yet tried
-  on the iPhone. Lessons from getting there:
+  through 100.115.92.1 and lists the places, and Claude Code 2.1.353 installs and runs.
+  **On the owner's iPhone (bench, 2026-12-19): 2.4x faster overall than 0.3.5** (files 11x, threads
+  5.5x, processes 4x, system 2.5x, memory 1.3x, compute only 1.1x), about half of Swipterm. Kernel-side
+  work is close to Swipterm (0.6 to 1x); compute is 0.27x, because Swipterm ran with JIT and we do not.
+  Lessons from getting there:
   - SwiptermKit's login keeps only TERM, COLORTERM, LANG, LANGUAGE, BROWSER, TZ and LC_*; other
     variables are dropped. The Bridge's URL and code go in `/etc/filebridge-bridge.env` (0600),
     written at every boot, and the profile reads it.
@@ -68,8 +71,10 @@ Last updated: 2026-12-19, after merging the switch to SwiptermKit (0.4.0, build 
 
 ## Next steps
 
-1. **Owner: install 0.4.0**, start Linux (first start downloads Alpine and the tools), reinstall
-   Claude Code and sign in, then run `bench/bench-arm64 -l filebridge-0.4` and push the result.
+1. **JIT, opt-in through StikDebug** (closes the compute gap, about 4x): when StikDebug starts the app
+   with `universal.js`, call `LinuxRuntime.prepareJIT()` before booting, only if `CS_DEBUGGED` is
+   set (else `brk #0xf00d` kills the app); otherwise run as now. Swipterm's `JIT/SwiptJIT.swift`
+   shows the `csops` check. Then measure again with `bench/`.
    Then, in this order: JIT as an opt-in when StikDebug starts the app with `universal.js`
    (`LinuxRuntime.prepareJIT()`, only when `CS_DEBUGGED` is set, else `brk` kills the app); the
    increased-memory entitlement (Swipterm lifts the limit with a private call; use the official
