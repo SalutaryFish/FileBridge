@@ -22,6 +22,7 @@ public final class LinuxRuntime: @unchecked Sendable {
   public func login(user: String, on terminal: LinuxTerminal, workingDirectory: String? = nil, command: String? = nil, environment: [String: String]) async throws -> LinuxProcess { fatalError() }
   public func makeTerminal(size: LinuxTerminal.Size) throws(LinuxError) -> LinuxTerminal { fatalError() }
   public func mount(_ hostDirectory: URL, at guestPath: String, readOnly: Bool) async throws {}
+  public var fileSystem: LinuxFileSystem { LinuxFileSystem() }
   public func registerCommand(named name: String, handler: @escaping @Sendable (HostCommandInvocation) async throws -> Int32) async throws {}
 }
 public protocol LinuxClipboard: Sendable {}
@@ -58,4 +59,8 @@ public final class LinuxRootImageBuilder: @unchecked Sendable {
   public func add(_ image: LinuxRootImage, progress: @escaping @Sendable (Double) -> Void) async throws {}
   public func write(_ contents: Data, to path: String, permissions: UInt32 = 0o644) throws {}
   public func finish() async throws {}
+}
+public struct LinuxFileSystem: Sendable {
+  public func writeFile(_ path: String, contents: Data, permissions: UInt32 = 0o644) async throws {}
+  public func removeFile(_ path: String) async throws {}
 }

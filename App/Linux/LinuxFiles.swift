@@ -8,6 +8,9 @@ enum LinuxFiles {
     /// What `fb-setup` installs the first time Linux starts. Claude Code needs libstdc++ and libgcc.
     static let packages = "bash curl git ripgrep libstdc++ libgcc ca-certificates nano less openssh-client"
 
+    /// The Bridge's address and code, written by the app at every start (see LinuxMachine.start).
+    static let bridgeEnv = "/etc/filebridge-bridge.env"
+
     static let all: [File] = [
         File(path: "/etc/motd", mode: 0o644, text: ""),
         File(path: "/etc/profile.d/filebridge.sh", mode: 0o644, text: #"""
@@ -17,6 +20,7 @@ enum LinuxFiles {
             export USE_BUILTIN_RIPGREP=0
             export PS1='\[\e[38;5;147m\]\w\[\e[0m\] \$ '
             cd "$HOME" 2>/dev/null
+            [ -r \#(bridgeEnv) ] && . \#(bridgeEnv)
             fb-setup
             fb-connect --quiet
             if ! command -v claude >/dev/null && ! command -v codex >/dev/null; then

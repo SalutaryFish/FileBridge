@@ -135,7 +135,20 @@ final class LinuxMachine {
                     Task { @MainActor in LinuxMachine.shared?.ended(reason) }
                 }
             )
+            // SwiptermKit's login passes on only a few variables (TERM, LANG and the like), so the
+            // Bridge's address and code go in a file only root can read. The profile reads it, and it
+            // is written again at every start, so a new code reaches Linux by itself.
+            let bridge = Self.bridgeFile(extra)
             let runtime = try await LinuxRuntime.boot(configuration) { runtime in
+                // The helpers are written at every start, so an update of the app updates them too.
+                for f in LinuxFiles.all {
+                    try await runtime.fileSystem.writeFile(f.path, contents: Data(f.text.utf8), permissions: f.mode)
+                }
+                if let bridge {
+                    try await runtime.fileSystem.writeFile(LinuxFiles.bridgeEnv, contents: Data(bridge.utf8), permissions: 0o600)
+                } else {
+                    try? await runtime.fileSystem.removeFile(LinuxFiles.bridgeEnv)
+                }
                 // Pages Linux wants opened, such as a sign-in, come to File-Bridge's browser.
                 for name in ["xdg-open", "open"] {
                     try await runtime.registerCommand(named: name) { call in
@@ -183,22 +196,24 @@ final class LinuxMachine {
         try? fm.removeItem(at: root)
         let image = try LinuxRootImageBuilder(root: root)
         try await image.add(.archive(at: archive)) { _ in }
-        for f in LinuxFiles.all {
-            try image.write(Data(f.text.utf8), to: f.path, permissions: f.mode)
-        }
-        try await image.finish()
+        try await image.finish()   // LinuxFiles are written at every start, in start()
         var r = root, v = URLResourceValues()
         v.isExcludedFromBackup = true
         try? r.setResourceValues(v)
         note("setup: done\n")
     }
 
+    /// `FB_MCP_URL` and `FB_MCP_CODE` as shell lines, or nil when the app has no code for Linux.
+    nonisolated static func bridgeFile(_ env: [String: String]) -> String? {
+        guard let url = env["FB_MCP_URL"], let code = env["FB_MCP_CODE"] else { return nil }
+        let quote = { (s: String) in "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        return "export FB_MCP_URL=\(quote(url))\nexport FB_MCP_CODE=\(quote(code))\n"
+    }
+
     /// A login shell on the terminal. When it closes, another starts, so the tab always has one.
     private func shell(_ runtime: LinuxRuntime, _ terminal: LinuxTerminal, env extra: [String: String]) {
-        var env = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8",
-                   "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]
-        env.merge(extra) { $1 }
-        let environment = env
+        // Only these pass SwiptermKit's login; the Bridge's details come from LinuxFiles.bridgeEnv.
+        let environment = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8", "BROWSER": "xdg-open"]
         Task {
             while self.runtime === runtime {
                 do {
