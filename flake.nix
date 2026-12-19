@@ -45,18 +45,10 @@
             pkgs.claude-code
             pkgs.codex
 
-            # The Linux emulator. It builds and runs on ARM64 only.
-            pkgs.meson
-            pkgs.ninja
-            pkgs.pkg-config
-            pkgs.lld
-            pkgs.llvm
-            pkgs.perl
+            # bench/: builds bench-arm64 with zig, runs it in qemu on other computers
+            pkgs.zig
             pkgs.ripgrep
             pkgs.coreutils
-
-            # tools/insncheck: builds its ARM64 test with zig, runs it in qemu on other computers
-            pkgs.zig
           ] ++ lib.optionals isLinux [ pkgs.qemu-user ];
 
           # On a Mac, Swift and Clang come from Xcode, which Nix cannot provide.

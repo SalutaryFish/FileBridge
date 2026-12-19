@@ -39,12 +39,12 @@ The Terminal tab runs Alpine Linux inside File-Bridge, so Claude Code or Codex c
 2. Type `install-claude` or `install-codex`, or use the Agents menu.
 3. Start the agent and sign in with your own plan. Sign-in pages open in a browser inside the app.
 
-The agents reach your places through File-Bridge on 127.0.0.1, so rules, approvals and undo apply as usual. Linux cannot see your places directly.
+The agents reach your places through File-Bridge's local server, so rules, approvals and undo apply as usual. Linux cannot see your places directly: nothing of the phone is mounted into it.
 
-- Linux runs under emulation, about 3 seconds to open Claude Code. JIT is not used.
+- Linux runs a real kernel, built into the app as native code; Linux programs run under emulation. JIT is not used yet.
 - It stops when iOS suspends the app, so keep File-Bridge on screen while an agent works.
-- Building needs an Apple silicon Mac with `brew install meson ninja libarchive lld llvm`. The first build downloads the emulator and Alpine and takes a few minutes.
-- The emulator is GPLv3. See `Linux/NOTICE.md` before sharing the app.
+- Linux runs on SwiptermKit, a Swift package Xcode downloads by itself. The app downloads Alpine Linux the first time Linux starts.
+- SwiptermKit is GPLv3 or later, with an extra term. See `Linux/NOTICE.md` before sharing the app.
 
 ## Getting around
 
@@ -81,7 +81,7 @@ Sign in with ChatGPT here uses OpenAI's open-source app flow. OpenAI offers that
 
 - `Core/Sources/FileBridgeCore`: the gate, rules, masking, merging, log, sign-in and the three API clients. No screens. Test with `swift test --package-path Core`.
 - `UITests`: a walk through the whole app, run by GitHub on every push with a script playing the computer.
-- `Linux`: builds the emulator and the Linux system, and the helpers inside it.
+- `Linux`: the licence notice for Linux. The app's Linux code is in `App/Linux`.
 - `App`: screens, Keychain, Face ID, the sign-in browser and folder picking.
 
 ## Rules worth knowing

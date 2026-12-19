@@ -1,9 +1,13 @@
-import AppleArchive
+import CryptoKit
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking   // URLSession on Linux, for the type-check; part of Foundation on iOS
+#endif
 import os
 import Observation
 import SwiftTerm
-import System
+import SwiptermKernel
+import SwiptermKit
 import UIKit
 
 /// A link to show in the in-app browser.
@@ -14,12 +18,17 @@ struct WebLink: Identifiable, Hashable {
 
 /// Linux, running inside File-Bridge, and the one terminal attached to it.
 ///
-/// The emulator can start only once per launch of the app, so this lives as long as the app does.
+/// A real Linux kernel, built into the app as native code by SwiptermKit, runs Alpine Linux from a
+/// disk image in the app's own folder. Nothing outside that image is shared with Linux: no folder
+/// of the app is mounted, and the phone's pairing services are blocked. Agents reach File-Bridge
+/// only through its MCP server, at the address the network gives the phone (see `bridgeAddress`).
 @MainActor @Observable
 final class LinuxMachine {
     enum State: Equatable { case off, unpacking, running, stopped(String) }
 
     private(set) var state = State.off
+    /// What setting up is doing now, shown under the spinner.
+    private(set) var step = ""
     /// Set when Linux asks to open a page, for example to sign in. The Terminal tab shows it.
     var link: WebLink?
     private(set) var lastLink: String?
@@ -30,11 +39,14 @@ final class LinuxMachine {
     }
     /// Linux took the app down last time, so it does not start again by itself.
     private(set) var crashed = false
-    var log: URL { root.deletingLastPathComponent().appending(path: "linux-log.txt") }
+    var log: URL { folder.appending(path: "linux-log.txt") }
     var wanted: Bool {
         get { UserDefaults.standard.bool(forKey: "linuxAutoStart") }
         set { UserDefaults.standard.set(newValue, forKey: "linuxAutoStart") }
     }
+
+    /// The phone as Linux sees it: SwiptermKit's network passes this address on to the phone's 127.0.0.1.
+    nonisolated static let bridgeAddress = "100.115.92.1"
 
     /// Created once and kept, so the screen and its scrollback survive switching tabs.
     ///
@@ -51,9 +63,13 @@ final class LinuxMachine {
     }()
     @ObservationIgnored private let keys = Keys()
     @ObservationIgnored private var filter = TerminalFilter()
-    @ObservationIgnored private var buffer = [UInt8](repeating: 0, count: 65_536)
-    @ObservationIgnored let root = URL.applicationSupportDirectory.appending(path: "FileBridge/linux")
-    nonisolated(unsafe) private static weak var shared: LinuxMachine?
+    @ObservationIgnored private var runtime: LinuxRuntime?
+    @ObservationIgnored private var terminal: LinuxTerminal?
+    @ObservationIgnored private let folder = URL.applicationSupportDirectory.appending(path: "FileBridge")
+    /// The disk image and its description. Everything installed in Linux lives in here.
+    @ObservationIgnored var root: URL { folder.appending(path: "vm") }
+    /// Where the emulator File-Bridge used before 0.4 kept its Linux. Removed when the new one is made.
+    @ObservationIgnored private var oldRoot: URL { folder.appending(path: "linux") }
 
     init() {
         keys.machine = self
@@ -65,23 +81,30 @@ final class LinuxMachine {
         }
     }
 
-    /// Deletes Linux and everything installed in it. It is set up again from the app on next start.
+    /// Deletes Linux and everything installed in it. It is set up again on the next start.
     func reset() throws {
         try? FileManager.default.removeItem(at: root)
         crashed = false
     }
 
-    private func openLog() {
+    // MARK: Log
+
+    private func note(_ text: String) {
         let fm = FileManager.default
-        try? fm.createDirectory(at: log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         if let size = try? fm.attributesOfItem(atPath: log.path)[.size] as? Int, size > 1_000_000 { try? fm.removeItem(at: log) }
-        let d = UIDevice.current
-        let header = "\n=== \(Date().formatted(.iso8601)) File-Bridge \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "?"), "
-            + "\(d.systemName) \(d.systemVersion), \(ProcessInfo.processInfo.physicalMemory / 1_048_576) MB, "
-            + "\(os_proc_available_memory() / 1_048_576) MB free for the app\n"
         if !fm.fileExists(atPath: log.path) { fm.createFile(atPath: log.path, contents: nil) }
-        if let h = try? FileHandle(forWritingTo: log) { h.seekToEndOfFile(); h.write(Data(header.utf8)); try? h.close() }
-        fb_linux_log_open(log.path)
+        if let h = try? FileHandle(forWritingTo: log) {
+            h.seekToEndOfFile()
+            h.write(Data(text.utf8))
+            try? h.close()
+        }
+    }
+    private func noteStart() {
+        let d = UIDevice.current
+        note("\n=== \(Date().formatted(.iso8601)) File-Bridge \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") ?? "?"), "
+            + "\(d.systemName) \(d.systemVersion), \(ProcessInfo.processInfo.physicalMemory / 1_048_576) MB, "
+            + "\(os_proc_available_memory() / 1_048_576) MB free for the app\n")
     }
 
     // MARK: Starting
@@ -90,149 +113,163 @@ final class LinuxMachine {
         guard state == .off else { return }
         crashed = false
         state = .unpacking
-        openLog()
+        step = "Starting Linux"
+        noteStart()
         starting = true
-        do { try await Self.unpack(into: root) } catch {
-            starting = false
-            state = .stopped("Linux could not be set up. \(error.localizedDescription)")
-            return
-        }
-        fb_linux_set_callbacks({
-            DispatchQueue.main.async { MainActor.assumeIsolated { LinuxMachine.shared?.drain() } }
-        }, { code in
-            DispatchQueue.main.async { MainActor.assumeIsolated { LinuxMachine.shared?.ended(code) } }
-        })
-
-        // The first program never ends: when a shell closes, it starts another, and it waits out Ctrl-C.
-        let first = """
-            trap ':' INT QUIT TSTP HUP
-            while :; do
-                if [ -x /bin/bash ]; then /bin/bash -l; else /bin/sh -l; fi
-                printf '\\r\\n[The shell closed. Starting a new one.]\\r\\n'
-                sleep 1
-            done
-            """
-        var env = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "HOME": "/root", "LANG": "C.UTF-8",
-                   "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "PYTHONMALLOC": "malloc"]
-        env.merge(extra) { $1 }
-        let argv = Self.cList(["/bin/sh", "-c", first])
-        let envp = Self.cList(env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })
-        let rootPath = root.path
-        #if targetEnvironment(simulator)
-        let sockets: String? = nil
-        #else
-        // Kept to one letter: the emulator adds numbers, and the whole path must fit in 103 bytes.
-        let sockets: String? = NSTemporaryDirectory() + "s"
-        #endif
-
-        // The emulator keeps per-thread state, so it starts on a thread of its own.
-        let err: Int32 = await withCheckedContinuation { done in
-            Thread.detachNewThread {
-                let r = argv.withUnsafeBufferPointer { a in
-                    envp.withUnsafeBufferPointer { e in
-                        if let sockets {
-                            return sockets.withCString { fb_linux_boot(rootPath, $0, a.baseAddress, 3, e.baseAddress) }
+        do {
+            if !LinuxRootImage.isInstalled(at: root) {
+                try await install()
+            }
+            step = "Starting Linux"
+            note("boot: starting the kernel\n")
+            let configuration = LinuxRuntime.Configuration(
+                root: root,
+                initMode: .managed,
+                kernel: .native(.swipterm),
+                hostname: "file-bridge",
+                blocksDevicePairing: true,
+                consoleOutput: { data in
+                    Task { @MainActor in LinuxMachine.shared?.note(String(decoding: data, as: UTF8.self)) }
+                },
+                haltHandler: { reason in
+                    Task { @MainActor in LinuxMachine.shared?.ended(reason) }
+                }
+            )
+            let runtime = try await LinuxRuntime.boot(configuration) { runtime in
+                // Pages Linux wants opened, such as a sign-in, come to File-Bridge's browser.
+                for name in ["xdg-open", "open"] {
+                    try await runtime.registerCommand(named: name) { call in
+                        guard let first = call.arguments.first, TerminalFilter.isWeb(first), let url = URL(string: first) else {
+                            try await call.standardError.write(Data("usage: \(name) <http or https link>\n".utf8))
+                            return 2
                         }
-                        return fb_linux_boot(rootPath, nil, a.baseAddress, 3, e.baseAddress)
+                        await MainActor.run { LinuxMachine.shared?.show(url) }
+                        return 0
                     }
                 }
-                done.resume(returning: r)
             }
-        }
-        if err < 0 {
+            self.runtime = runtime
+            note("boot: running\n")
+            let terminal = try runtime.makeTerminal(size: .init(columns: UInt16(keys.cols), rows: UInt16(keys.rows)))
+            self.terminal = terminal
+            read(terminal)
+            shell(runtime, terminal, env: extra)
+        } catch {
             starting = false
-            state = .stopped("Linux did not start (error \(-err)).")
+            note("boot: failed: \(error)\n")
+            state = .stopped("Linux did not start. \(error.localizedDescription)")
             return
         }
         state = .running
         wanted = true
         // Still running after half a minute counts as started.
         Task { try? await Task.sleep(nanoseconds: 30_000_000_000); if self.state == .running { self.starting = false } }
-        // The screen may have reported its size before Linux was there to hear it.
-        fb_linux_resize(Int32(keys.cols), Int32(keys.rows))
     }
 
-    /// Strings one after another, each ended by a zero, with one more zero after the last.
-    /// The emulator checks for that final zero and closes the app when it is missing.
-    nonisolated static func cList(_ strings: [String]) -> [CChar] {
-        strings.flatMap { $0.utf8CString } + [0]
-    }
-
-    /// The Linux system ships packed inside the app. It is unpacked once, on first use.
-    nonisolated static func unpack(into root: URL) async throws {
+    /// Makes the disk image: Alpine Linux, checked against a fixed checksum, and File-Bridge's helpers.
+    private func install() async throws {
         let fm = FileManager.default
-        if fm.fileExists(atPath: root.appending(path: "meta.db").path) { return }
-        guard let archive = Bundle.main.url(forResource: "linux", withExtension: "aar") else {
-            throw GateError(.notFound, "This build of the app has no Linux system in it.")
+        if fm.fileExists(atPath: oldRoot.path) {
+            step = "Removing the old Linux"
+            note("setup: removing the Linux of File-Bridge 0.3\n")
+            try? fm.removeItem(at: oldRoot)
         }
-        try await Task.detached(priority: .userInitiated) {
-            let tmp = root.deletingLastPathComponent().appending(path: "linux-unpacking")
-            try? fm.removeItem(at: tmp)
-            try fm.createDirectory(at: tmp, withIntermediateDirectories: true)
-            guard let file = ArchiveByteStream.fileStream(path: FilePath(archive.path), mode: .readOnly, options: [],
-                                                          permissions: FilePermissions(rawValue: 0o644)),
-                  let unzip = ArchiveByteStream.decompressionStream(readingFrom: file),
-                  let decode = ArchiveStream.decodeStream(readingFrom: unzip),
-                  let extract = ArchiveStream.extractStream(extractingTo: FilePath(tmp.path), flags: [.ignoreOperationNotPermitted]) else {
-                throw GateError(.ioFailed, "The Linux system in the app could not be opened.")
+        step = "Downloading Alpine Linux"
+        note("setup: downloading \(Alpine.url.lastPathComponent)\n")
+        let archive = try await Alpine.download(to: folder)
+        defer { try? fm.removeItem(at: archive) }
+        step = "Making the Linux disk"
+        note("setup: making the disk\n")
+        try? fm.removeItem(at: root)
+        let image = try LinuxRootImage(root: root)
+        try await image.add(.archive(at: archive)) { _ in }
+        for f in LinuxFiles.all {
+            try image.write(Data(f.text.utf8), to: f.path, permissions: f.mode)
+        }
+        try await image.finish()
+        var r = root, v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? r.setResourceValues(v)
+        note("setup: done\n")
+    }
+
+    /// A login shell on the terminal. When it closes, another starts, so the tab always has one.
+    private func shell(_ runtime: LinuxRuntime, _ terminal: LinuxTerminal, env extra: [String: String]) {
+        var env = ["TERM": "xterm-256color", "COLORTERM": "truecolor", "LANG": "C.UTF-8",
+                   "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"]
+        env.merge(extra) { $1 }
+        let environment = env
+        Task {
+            while self.runtime === runtime {
+                do {
+                    let process = try await runtime.login(user: "root", on: terminal, workingDirectory: "/root", command: nil, environment: environment)
+                    _ = await process.termination
+                } catch {
+                    note("shell: \(error)\n")
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+                guard self.runtime === runtime else { return }
+                view.feed(text: "\r\n[The shell closed. Starting a new one.]\r\n")
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
-            defer {
-                try? extract.close()
-                try? decode.close()
-                try? unzip.close()
-                try? file.close()
-            }
-            _ = try ArchiveStream.process(readingFrom: decode, writingTo: extract)
-            try? fm.removeItem(at: root)
-            try fm.moveItem(at: tmp, to: root)
-            var r = root, v = URLResourceValues()
-            v.isExcludedFromBackup = true
-            try? r.setResourceValues(v)
-        }.value
+        }
     }
 
     // MARK: Screen
 
-    private func drain() {
-        var fed = 0
-        while fed < 512 * 1024 {
-            let n = buffer.withUnsafeMutableBytes { fb_linux_read($0.baseAddress, $0.count) }
-            if n == 0 { return }
-            fed += n
-            let r = filter.push(Array(buffer[0..<n]))
-            if !r.pass.isEmpty { view.feed(byteArray: r.pass[...]) }
-            if let l = r.open.last, let u = URL(string: l) { link = WebLink(url: u) }
-            if filter.lastLink != lastLink { lastLink = filter.lastLink }
+    private func read(_ terminal: LinuxTerminal) {
+        Task {
+            for await data in terminal.output {
+                let r = filter.push(Array(data))
+                if !r.pass.isEmpty { view.feed(byteArray: r.pass[...]) }
+                if let l = r.open.last, let u = URL(string: l) { show(u) }
+                if filter.lastLink != lastLink { lastLink = filter.lastLink }
+            }
         }
-        // More is waiting. Let the screen draw first.
-        DispatchQueue.main.async { MainActor.assumeIsolated { self.drain() } }
     }
 
-    private func ended(_ code: Int32) {
-        state = .stopped(code < 0 ? "Linux stopped because of an error. Close File-Bridge and open it again to restart it."
-                                  : "Linux stopped. Close File-Bridge and open it again to restart it.")
+    private func show(_ url: URL) {
+        lastLink = url.absoluteString
+        link = WebLink(url: url)
     }
+
+    private func ended(_ reason: LinuxRuntime.HaltReason) {
+        note("halt: \(reason)\n")
+        runtime = nil
+        terminal = nil
+        state = .stopped("Linux stopped. Close File-Bridge and open it again to restart it.")
+    }
+
+    /// iOS stops apps it no longer shows. Pausing Linux first keeps it from being cut off midway.
+    func pause() { runtime?.suspend() }
+    func resume() { runtime?.resume() }
 
     /// Types into the terminal, as if on the keyboard.
-    func type(_ text: String) {
-        let b = Array(text.utf8)
-        b.withUnsafeBytes { fb_linux_write($0.baseAddress, $0.count) }
+    func type(_ text: String) { send(Data(text.utf8)) }
+
+    fileprivate func send(_ data: Data) {
+        guard let terminal else { return }
+        Task { await terminal.write(data) }
     }
 
     func openLastLink() {
         if let l = lastLink, let u = URL(string: l) { link = WebLink(url: u) }
     }
 
+    /// For SwiptermKit's callbacks, which arrive off the main thread with no reference of their own.
+    nonisolated(unsafe) fileprivate static weak var shared: LinuxMachine?
+
     /// Connects SwiftTerm to Linux: keys go in, size changes go along.
     final class Keys: NSObject, TerminalViewDelegate {
         weak var machine: LinuxMachine?
         var cols = 80, rows = 24
         func send(source: TerminalView, data: ArraySlice<UInt8>) {
-            data.withUnsafeBytes { fb_linux_write($0.baseAddress, $0.count) }
+            let bytes = Data(data)
+            MainActor.assumeIsolated { machine?.send(bytes) }
         }
         func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
             (cols, rows) = (newCols, newRows)
-            fb_linux_resize(Int32(newCols), Int32(newRows))
+            MainActor.assumeIsolated { machine?.terminal?.resize(.init(columns: UInt16(newCols), rows: UInt16(newRows))) }
         }
         func setTerminalTitle(source: TerminalView, title: String) {}
         func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
@@ -247,5 +284,26 @@ final class LinuxMachine {
         }
         func iTermContent(source: TerminalView, content: ArraySlice<UInt8>) {}
         func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+    }
+}
+
+/// The Alpine Linux File-Bridge's Linux starts from, downloaded once and checked.
+enum Alpine {
+    static let url = URL(string: "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/aarch64/alpine-minirootfs-3.21.3-aarch64.tar.gz")!
+    static let sha256 = "ead8a4b37867bd19e7417dd078748e2312c0aea364403d96758d63ea8ff261ea"
+
+    static func download(to folder: URL) async throws -> URL {
+        let (temp, response) = try await URLSession.shared.download(from: url)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+            throw GateError(.ioFailed, "Alpine Linux could not be downloaded. Check the internet connection.")
+        }
+        let data = try Data(contentsOf: temp, options: .mappedIfSafe)
+        let sum = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        guard sum == sha256 else { throw GateError(.ioFailed, "The Alpine Linux download was damaged. Try again.") }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: url.lastPathComponent)
+        try? FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: temp, to: file)
+        return file
     }
 }

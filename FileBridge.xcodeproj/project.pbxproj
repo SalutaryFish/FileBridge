@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		FB00000000000000000000A2 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = FB00000000000000000000A1 /* SwiftTerm */; };
+		FB00000000000000000000A6 /* SwiptermKit in Frameworks */ = {isa = PBXBuildFile; productRef = FB00000000000000000000A4 /* SwiptermKit */; };
+		FB00000000000000000000A7 /* SwiptermKernel in Frameworks */ = {isa = PBXBuildFile; productRef = FB00000000000000000000A5 /* SwiptermKernel */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -51,6 +53,8 @@
 			buildActionMask = 2147483647;
 			files = (
 				FB00000000000000000000A2 /* SwiftTerm in Frameworks */,
+				FB00000000000000000000A6 /* SwiptermKit in Frameworks */,
+				FB00000000000000000000A7 /* SwiptermKernel in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -84,7 +88,6 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = FB0000000000000000000081 /* Build configuration list for PBXNativeTarget "FileBridge" */;
 			buildPhases = (
-				FB0000000000000000000034 /* Build Linux */,
 				FB0000000000000000000031 /* Sources */,
 				FB0000000000000000000030 /* Frameworks */,
 				FB0000000000000000000032 /* Resources */,
@@ -100,6 +103,8 @@
 			name = FileBridge;
 			packageProductDependencies = (
 				FB00000000000000000000A1 /* SwiftTerm */,
+				FB00000000000000000000A4 /* SwiptermKit */,
+				FB00000000000000000000A5 /* SwiptermKernel */,
 			);
 			productName = FileBridge;
 			productReference = FB0000000000000000000010 /* FileBridge.app */;
@@ -154,6 +159,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				FB00000000000000000000A0 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
+				FB00000000000000000000A3 /* XCRemoteSwiftPackageReference "SwiptermKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = FB0000000000000000000041 /* Products */;
@@ -175,25 +181,6 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
-
-/* Begin PBXShellScriptBuildPhase section */
-		FB0000000000000000000034 /* Build Linux */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = (
-			);
-			inputPaths = (
-			);
-			name = "Build Linux";
-			outputPaths = (
-			);
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/bash;
-			shellScript = "exec \"$SRCROOT/Linux/build.sh\"\n";
-			showEnvVarsInLog = 0;
-		};
-/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		FB0000000000000000000031 /* Sources */ = {
@@ -257,18 +244,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ARCHS = arm64;
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_ARCHS = x86_64;
-				GCC_C_LANGUAGE_STANDARD = gnu11;
-				GCC_PREPROCESSOR_DEFINITIONS = "GUEST_ARM64=1";
-				HEADER_SEARCH_PATHS = "$(ISH_SRC) $(ISH_BUILD)";
-				ISH_BUILD = "$(PROJECT_TEMP_DIR)/ish$(EFFECTIVE_PLATFORM_NAME)";
-				ISH_SRC = "$(SRCROOT)/Linux/ish";
-				OTHER_LDFLAGS = "$(ISH_BUILD)/libish.a $(ISH_BUILD)/libish_emu.a $(ISH_BUILD)/libfakefs.a -lsqlite3 -lresolv";
-				SWIFT_OBJC_BRIDGING_HEADER = App/Linux/LinuxBridge.h;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "File-Bridge";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -277,7 +256,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				MARKETING_VERSION = 0.3.5;
+				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.filebridge;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -290,18 +269,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ARCHS = arm64;
-				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				EXCLUDED_ARCHS = x86_64;
-				GCC_C_LANGUAGE_STANDARD = gnu11;
-				GCC_PREPROCESSOR_DEFINITIONS = "GUEST_ARM64=1";
-				HEADER_SEARCH_PATHS = "$(ISH_SRC) $(ISH_BUILD)";
-				ISH_BUILD = "$(PROJECT_TEMP_DIR)/ish$(EFFECTIVE_PLATFORM_NAME)";
-				ISH_SRC = "$(SRCROOT)/Linux/ish";
-				OTHER_LDFLAGS = "$(ISH_BUILD)/libish.a $(ISH_BUILD)/libish_emu.a $(ISH_BUILD)/libfakefs.a -lsqlite3 -lresolv";
-				SWIFT_OBJC_BRIDGING_HEADER = App/Linux/LinuxBridge.h;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 9;
+				CURRENT_PROJECT_VERSION = 10;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "File-Bridge";
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
@@ -310,7 +281,7 @@
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				MARKETING_VERSION = 0.3.5;
+				MARKETING_VERSION = 0.4.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.example.filebridge;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -385,6 +356,14 @@
 				minimumVersion = 1.2.0;
 			};
 		};
+		FB00000000000000000000A3 /* XCRemoteSwiftPackageReference "SwiptermKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/swipt-automation/SwiptermKit";
+			requirement = {
+				kind = exactVersion;
+				version = 0.2.2026120804;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -392,6 +371,16 @@
 			isa = XCSwiftPackageProductDependency;
 			package = FB00000000000000000000A0 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
 			productName = SwiftTerm;
+		};
+		FB00000000000000000000A4 /* SwiptermKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FB00000000000000000000A3 /* XCRemoteSwiftPackageReference "SwiptermKit" */;
+			productName = SwiptermKit;
+		};
+		FB00000000000000000000A5 /* SwiptermKernel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = FB00000000000000000000A3 /* XCRemoteSwiftPackageReference "SwiptermKit" */;
+			productName = SwiptermKernel;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

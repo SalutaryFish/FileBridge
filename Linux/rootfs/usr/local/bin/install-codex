@@ -1,8 +1,0 @@
-#!/bin/sh
-# Installs Codex, unmodified, from OpenAI's package for ARM64 Linux.
-set -e
-d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
-fb-download @openai/codex/linux-arm64 "$d"
-install -m 755 "$d/package/vendor/aarch64-unknown-linux-musl/bin/codex" /usr/local/bin/codex
-fb-connect
-printf '\nCodex %s is installed.\nType \033[1mcodex login\033[0m to sign in, then \033[1mcodex\033[0m to start it.\n' "$(codex --version | cut -d' ' -f2)"

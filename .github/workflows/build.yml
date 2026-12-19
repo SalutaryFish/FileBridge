@@ -12,12 +12,6 @@ jobs:
       - uses: actions/checkout@v4
       - name: Versions
         run: xcodebuild -version && swift --version
-      - name: Tools for Linux
-        run: brew install meson ninja libarchive lld llvm 2>&1 | tail -1
-      - uses: actions/cache@v4
-        with:
-          path: Linux/.cache
-          key: linux-${{ hashFiles('Linux/build.sh', 'Linux/patch.sh', 'Linux/rootfs/**') }}
       - name: Build for iPhone
         run: |
           set -o pipefail
@@ -26,7 +20,7 @@ jobs:
       - name: Show errors
         if: failure()
         run: |
-          grep -E "error:|File-Bridge Linux|Undefined symbols|referenced from" build.log | sort -u | head -100 || true
+          grep -E "error:|Undefined symbols|referenced from" build.log | sort -u | head -100 || true
       - name: Package
         run: |
           mkdir Payload

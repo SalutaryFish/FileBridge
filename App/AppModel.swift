@@ -83,7 +83,7 @@ final class AppModel {
         if gate == nil { await load() }
         locked = false
         if wantsBridge { startBridge() }
-        if linux.state == .running { startLocal() }
+        if linux.state == .running { startLocal(); linux.resume() }
     }
     /// iOS freezes the app soon after it leaves the screen, so the bridge closes cleanly and reopens after unlock.
     func lock() {
@@ -92,6 +92,7 @@ final class AppModel {
         stopListening()
         localListener?.stop()
         localListener = nil
+        linux.pause()
     }
 
     // MARK: Getting around
@@ -447,7 +448,8 @@ final class AppModel {
         var env: [String: String] = [:]
         if let code = await linuxCode() {
             startLocal()
-            env["FB_MCP_URL"] = "http://127.0.0.1:\(Bridge.localPort)/mcp"
+            // Inside Linux, 127.0.0.1 is Linux itself. This address reaches the phone's 127.0.0.1.
+            env["FB_MCP_URL"] = "http://\(LinuxMachine.bridgeAddress):\(Bridge.localPort)/mcp"
             env["FB_MCP_CODE"] = code
         }
         await linux.start(env: env)

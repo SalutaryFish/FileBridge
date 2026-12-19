@@ -22,4 +22,5 @@ public protocol TerminalViewDelegate: AnyObject {
 
   public func feed(byteArray: ArraySlice<UInt8>) {}
   public func send(txt: String) {}
+  public func feed(text: String) {}
 }

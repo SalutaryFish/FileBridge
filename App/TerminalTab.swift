@@ -1,5 +1,6 @@
 import SafariServices
 import SwiftTerm
+import SwiptermKit
 import SwiftUI
 import UIKit
 
@@ -17,7 +18,10 @@ struct TerminalTab: View {
                 VStack(spacing: 12) {
                     Spacer()
                     ProgressView()
-                    Text("Setting up Linux. This happens once.").font(.subheadline).foregroundStyle(C.dim)
+                    Text(m.step.isEmpty ? "Starting Linux" : m.step).font(.subheadline).foregroundStyle(C.dim)
+                    if !LinuxRootImage.isInstalled(at: m.root) {
+                        Text("Setting up happens once and needs the internet.").font(.footnote).foregroundStyle(C.faint)
+                    }
                     Spacer()
                 }
                 .frame(maxWidth: .infinity)
@@ -78,7 +82,8 @@ struct TerminalTab: View {
                     .font(.subheadline).foregroundStyle(C.dim)
                 Button { Task { await app.startLinux() } } label: { Label("Start Linux", systemImage: "terminal") }
                     .buttonStyle(PrimaryButton())
-                Text("Uses about 60 MB. Each agent adds about 300 MB when you install it.").font(.footnote).foregroundStyle(C.faint)
+                Text("Downloads about 4 MB of Alpine Linux the first time, then about 30 MB of tools. Each agent adds about 300 MB when you install it.")
+                    .font(.footnote).foregroundStyle(C.faint)
             }
             .padding(16)
         }

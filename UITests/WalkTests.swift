@@ -95,8 +95,8 @@ final class WalkTests: XCTestCase {
         let term = see(app.descendants(matching: .any).matching(identifier: "terminal").firstMatch, "the terminal", 120)
         sleep(15); shot("13-terminal")
         term.tap(); sleep(2)
-        app.typeText("curl -s -H \"Authorization: Bearer $FB_MCP_CODE\" -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect\",\"arguments\":{}}}' \"$FB_MCP_URL\" | curl -s --data-binary @- http://127.0.0.1:9999/places\n")
-        app.typeText("install-claude && claude --version | curl -s --data-binary @- http://127.0.0.1:9999/claude\n")
+        app.typeText("curl -s -H \"Authorization: Bearer $FB_MCP_CODE\" -H 'Content-Type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"inspect\",\"arguments\":{}}}' \"$FB_MCP_URL\" | curl -s --data-binary @- http://100.115.92.1:9999/places\n")
+        app.typeText("install-claude && claude --version | curl -s --data-binary @- http://100.115.92.1:9999/claude\n")
         for _ in 0..<60 where !FileManager.default.fileExists(atPath: "\(dir)/linux-claude") { sleep(5); shot("14-installing") }
         sleep(2); shot("15-claude-installed")
         XCTAssertTrue(FileManager.default.fileExists(atPath: "\(dir)/linux-claude"), "Claude Code did not run in Linux")

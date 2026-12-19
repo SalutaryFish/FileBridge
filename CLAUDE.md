@@ -8,4 +8,5 @@ owner wants. Before you finish a session, update its Status, Next steps and Log,
 - The owner reads on a phone. Write to them briefly, in plain words.
 - Push only to `SalutaryFish/FileBridge` unless the owner says otherwise.
 - Nothing in the app may get around iOS's sandbox or other apps' protections.
-- The emulator is GPLv3: keep `Linux/NOTICE.md` true when changing `Linux/`.
+- Linux comes from SwiptermKit (GPLv3 or later, plus a term: never use its name). Keep
+  `Linux/NOTICE.md` true when changing how Linux is built or run.

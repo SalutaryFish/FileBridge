@@ -1,8 +1,0 @@
-#!/bin/sh
-# Installs Claude Code, unmodified, from Anthropic's package for ARM64 Linux.
-set -e
-d=$(mktemp -d); trap 'rm -rf "$d"' EXIT
-fb-download @anthropic-ai/claude-code-linux-arm64-musl/latest "$d"
-install -m 755 "$d/package/claude" /usr/local/bin/claude
-fb-connect
-printf '\nClaude Code %s is installed.\nType \033[1mclaude\033[0m to start it. The first time, it asks you to sign in.\n' "$(claude --version | cut -d' ' -f1)"

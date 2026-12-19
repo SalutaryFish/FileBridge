@@ -19,17 +19,11 @@ jobs:
           xcrun simctl spawn "$DEV" notifyutil -p com.apple.BiometricKit.enrollmentChanged
           mkdir -p /tmp/fb/shots /tmp/fb/files
           printf 'Launch on Monday\nSend invites\nBook the room\n' > /tmp/fb/files/plan.txt
-      - name: Tools for Linux
-        run: brew install meson ninja libarchive lld llvm 2>&1 | tail -1
-      - uses: actions/cache@v4
-        with:
-          path: Linux/.cache
-          key: linux-${{ hashFiles('Linux/build.sh', 'Linux/patch.sh', 'Linux/rootfs/**') }}
       - name: Build
         run: |
           set -o pipefail
           xcodebuild -project FileBridge.xcodeproj -scheme FileBridge -destination "id=$DEV" -derivedDataPath build \
-            -skipPackagePluginValidation -skipMacroValidation CODE_SIGN_IDENTITY=- build-for-testing 2>&1 | tee build.log | grep -E "error:|\*\*|File-Bridge Linux|Undefined symbols"
+            -skipPackagePluginValidation -skipMacroValidation CODE_SIGN_IDENTITY=- build-for-testing 2>&1 | tee build.log | grep -E "error:|\*\*|Undefined symbols"
           # A first launch on a cold Simulator can take minutes. Get it over with here.
           xcrun simctl install "$DEV" build/Build/Products/Debug-iphonesimulator/FileBridge.app
           time xcrun simctl launch "$DEV" com.example.filebridge; sleep 20
