@@ -181,7 +181,7 @@ final class LinuxMachine {
         step = "Making the Linux disk"
         note("setup: making the disk\n")
         try? fm.removeItem(at: root)
-        let image = try LinuxRootImage(root: root)
+        let image = try LinuxRootImageBuilder(root: root)
         try await image.add(.archive(at: archive)) { _ in }
         for f in LinuxFiles.all {
             try image.write(Data(f.text.utf8), to: f.path, permissions: f.mode)

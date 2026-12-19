@@ -43,7 +43,7 @@ public final class LinuxProcess: @unchecked Sendable {
   public enum Termination: Hashable, Sendable { case exited(Int32); case signaled(Int32) }
   public var termination: Termination { get async { .exited(0) } }
 }
-public final class LinuxPipeWriter: @unchecked Sendable { public func write(_ data: Data) async throws {} }
+public final class LinuxPipeWriter: @unchecked Sendable { public func write(_ data: Data) async throws {}; public func close() {} }
 public final class LinuxPipeReader: @unchecked Sendable {}
 public struct HostCommandInvocation: Sendable {
   public let arguments: [String]; public let environment: [String: String]; public let workingDirectory: String
@@ -52,6 +52,8 @@ public struct HostCommandInvocation: Sendable {
 public struct LinuxRootImage: Sendable {
   public static func archive(at url: URL) -> LinuxRootImage { fatalError() }
   public static func isInstalled(at root: URL) -> Bool { false }
+}
+public final class LinuxRootImageBuilder: @unchecked Sendable {
   public init(root: URL) throws {}
   public func add(_ image: LinuxRootImage, progress: @escaping @Sendable (Double) -> Void) async throws {}
   public func write(_ contents: Data, to path: String, permissions: UInt32 = 0o644) throws {}
