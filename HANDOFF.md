@@ -3,10 +3,18 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-18, after the owner's first test report from the phone (0.3.5, build 9).
+Last updated: 2026-12-19, while switching Linux from iSH to SwiptermKit (0.4.0, build 10, branch `swiptermkit`).
 
 ## Status right now
 
+- **Switching Linux to SwiptermKit (0.4.0), on branch `swiptermkit`, not merged.** The owner ran
+  `bench/` on the phone: Swipterm's engine was 4.7x faster overall than iSH-arm64, and 7 to 60x
+  faster at files, processes and threads (results in `bench/results/`); they also prefer its
+  terminal. Done: SwiptermKit as a Swift package (exact `0.2.2026120804`, prebuilt frameworks with
+  checksums, no Go or kernel build), new `App/Linux/Linux.swift`, helpers in `LinuxFiles.swift`,
+  iSH and its build removed, type-check passes. Waiting on GitHub's Build and Walk for that branch.
+  Merge into `main` only once Walk boots Linux in the Simulator and reaches the Bridge.
+- 0.3.5 (file viewer, private keys masked) is on `main`, built, and installed by the owner.
 - **Version 0.3.2** (build 6) is the newest app the owner has run on the iPhone. Chat, Bridge,
   Review, Access, Safety work in the Simulator. Linux boots to a shell prompt in the Simulator.
 - **Starting Linux works on the owner's iPhone since 0.3.2.** Their log reaches `boot: running`.
@@ -53,14 +61,12 @@ Last updated: 2026-12-18, after the owner's first test report from the phone (0.
 
 ## Next steps
 
-1. **Speed (the owner's top concern, 2026-12-18):** Linux feels 20 to 40 times slower than the phone.
-   Research: nothing reaches native speed (iOS gives apps no hypervisor). Options: JIT in this
-   emulator via StikDebug's iOS 26/27 protocol (`brk #0xf00d`, `universal.js`), about 1.4 to 5x;
-   ahead-of-time images (`tools/jit_aot` in the emulator), similar, no JIT needed; or switching to
-   SwiptermKit (full Linux kernel, GPLv3 with a no-name term), its own numbers 1.5 to 3x faster
-   without JIT and about 3 to 6x with. The owner is running `bench/bench-arm64` in File-Bridge and in
-   Swipterm on the phone and will push the results to `bench/results/`; compare them with
-   `bench-arm64 compare` (or `bench.c` built here) and decide.
+1. **Finish the SwiptermKit switch** (branch `swiptermkit`): get Build and Walk green, merge, then the
+   owner installs 0.4.0, reinstalls Claude Code in the new Linux and reruns `bench/bench-arm64 -l filebridge-0.4`.
+   Then, in this order: JIT as an opt-in when StikDebug starts the app with `universal.js`
+   (`LinuxRuntime.prepareJIT()`, only when `CS_DEBUGGED` is set, else `brk` kills the app); the
+   increased-memory entitlement (Swipterm lifts the limit with a private call; use the official
+   entitlement instead); then perhaps Ghostty as the terminal (libghostty-spm), which the owner liked.
 2. Owner: install 0.3.5, try the file viewer, then test what the report lists as not yet tested (an approved edit with
    Face ID, undo, deletes, `diff`, a database).
 3. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
@@ -96,7 +102,8 @@ log. Agents reach it three ways:
 1. **Chat** inside the app, with an API key (Claude, Gemini) or Sign in with ChatGPT.
 2. **Bridge**: the app is an MCP server. Claude Code or Codex on a computer connects over Wi-Fi
    or a VPN with a pairing code, using the plan it is already signed in to.
-3. **Terminal**: Alpine Linux runs inside the app in the iSH emulator. The owner installs the
+3. **Terminal**: Alpine Linux runs inside the app on SwiptermKit (a real kernel, native code; iSH
+   before 0.4). The owner installs the
    real Claude Code or Codex there and signs in with their own plan. Those agents reach the
    owner's places through the same MCP server on 127.0.0.1:8766.
 
@@ -120,15 +127,13 @@ tries to get around iOS. Picked folders work everywhere.
 | `App/` | SwiftUI screens, Keychain, Face ID, folder picking, network listeners |
 | `App/Navigation.swift`, `App/Swipe.swift` | Screen stack and the window-wide swipe handling |
 | `App/FilesView.swift` | Your own file viewer: folders, text, databases, Quick Look, Share |
-| `App/Linux/` | C bridge to the emulator (`LinuxBridge.c`), `Linux.swift`, bridging header |
+| `App/Linux/Linux.swift` | Linux on SwiptermKit: makes the disk, boots, terminal, `xdg-open` as an app command |
+| `App/Linux/LinuxFiles.swift` | Files added to Alpine: `fb-setup`, `install-claude`, `install-codex`, `fb-connect`, profile |
 | `App/TerminalTab.swift` | Terminal tab, SwiftTerm view, in-app Safari for sign-in |
-| `Linux/build.sh`, `Linux/patch.sh` | Fetch, patch and build the emulator, make the Linux system |
-| `Linux/rootfs/` | Files added to Alpine: `install-claude`, `install-codex`, `fb-connect`, `xdg-open` |
-| `Linux/NOTICE.md` | GPLv3 terms of the emulator |
+| `Linux/NOTICE.md` | Licences of SwiptermKit, its kernel and Alpine; what File-Bridge keeps out of Linux |
 | `UITests/WalkTests.swift`, `UITests/computer.py` | Simulator walk-through and the fake computer it talks to |
 | `tools/typecheck/` | Type-checks the app without Xcode, against stand-ins for Apple's frameworks |
 | `bench/` | `bench.c` speed test, prebuilt `bench-arm64`, `results/` from each environment |
-| `tools/insncheck/` | Lists the instructions in a Linux program the emulator would stop on; tests `fb_simd.c` in qemu |
 | `.github/workflows/build.yml` | Builds the unsigned .ipa on every push |
 | `.github/workflows/screens.yml` | "Walk": runs the walk-through in the Simulator, keeps screenshots |
 | `flake.nix` | All the tools (`nix develop`). No flake.lock committed yet |
@@ -142,20 +147,10 @@ tries to get around iOS. Picked folders work everywhere.
   On NixOS run the scripts with `bash script.sh`: there is no `/bin/bash`.
 - App type-check without a Mac: `tools/typecheck/check.sh` (`fresh` rebuilds the stand-ins).
   Add to the stand-ins in `tools/typecheck/stubs/` whenever the app uses a new Apple API.
-- C bridge syntax check on Linux: with the emulator source in `Linux/ish` (run
-  `Linux/patch.sh` steps or `build.sh` on a Mac), `clang -fsyntax-only -std=gnu11 -DGUEST_ARM64=1
-  -ILinux/ish -IApp/Linux App/Linux/LinuxBridge.c`.
-- On a Mac: Apple silicon, `brew install meson ninja libarchive lld llvm`, open the project,
-  trust SwiftTerm's build plug-in when Xcode asks, then build. The first build fetches the
-  emulator and Alpine and takes several minutes. Results are cached in `Linux/.cache`.
-- On the owner's PC: WSM (github.com/mxhm11cr/WSM) runs macOS 26 on an Intel chip, with Xcode.
-  Homebrew refuses Intel, so `Linux/.cache/tools` (ignored by git) is a Python venv with `meson`,
-  `ninja` and `ziglang`, plus an `ld.lld` script that runs `zig ld.lld`. Put its `bin` first on
-  PATH and run the `xcodebuild` line from `build.yml`. Making the Linux system needs Apple
-  silicon, so `linux.aar` from the 0.3 .ipa was copied to the `rootfs-….aar` name `build.sh`
-  expects. That name changes with `build.sh` and `rootfs/`, so copy it again after editing them;
-  if `rootfs/`, the packages or the emulator change, the system itself must be remade elsewhere.
-  This Simulator cannot run the Linux part, which is built for arm64 only.
+- On a Mac: open the project, trust SwiftTerm's build plug-in, build. Xcode fetches SwiptermKit's
+  frameworks (about 50 MB). SwiptermKit needs Swift tools 6.2, so Xcode 26 or later.
+- The owner builds with GitHub Actions, not a Mac: they dual-boot, and the WSM Mac means leaving
+  Linux. The Build run's `FileBridge-unsigned` artifact is the .ipa to sign with SideStore.
 - GitHub: every push runs Build and Walk. Put `[skip ci]` in commit messages that change only
   documents. Fetch results with `gh api repos/SalutaryFish/FileBridge/actions/...`.
 
@@ -206,12 +201,22 @@ tries to get around iOS. Picked folders work everywhere.
   reach a phone without a public relay.
 - **iOS**: no general way to keep a listener or Linux running in the background. The app must
   stay on screen while an agent works.
-- **Emulator**: OpenMinis/ish-arm64, pinned in `Linux/build.sh`. Without JIT. On an M2 Mac,
+- **Linux engine, from 0.4**: SwiptermKit. User-space system emulator; the kernel is converted
+  ELF to Mach-O and linked in as native code, so system calls and files run at native speed; Linux
+  programs are emulated, or JIT-compiled once StikDebug has prepared memory (`prepareJIT`, the same
+  `brk #0xf00d` protocol). Network: the gateway 100.115.92.1 reaches the phone's 127.0.0.1; ports
+  that terminal programs open on 127.0.0.1 are mirrored to the phone's 127.0.0.1 (Codex sign-in).
+  Swipterm's own code: github.com/swipt-automation/Swipterm. No hypervisor is open to iPhone apps.
+- **Emulator before 0.4**: OpenMinis/ish-arm64. Without JIT. On an M2 Mac,
   Claude Code showed its first screen in 3.2 s and made an edit in 7.4 s; JIT made agents no
   faster and Codex slower, so it is off. Its JIT does not do the per-region preparation that
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-19, 0.4.0** (branch `swiptermkit`): Linux on SwiptermKit instead of iSH, after the
+  owner's bench run on the phone. Disk made on the phone from Alpine; iSH, build.sh, patch.sh and
+  tools/insncheck removed.
 
 - **2026-12-18**: speed research (see Next steps) and `bench/`, a C speed test for comparing
   File-Bridge's Linux with Swipterm's on the phone.
