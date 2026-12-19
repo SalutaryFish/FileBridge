@@ -53,16 +53,24 @@ Last updated: 2026-12-18, after the owner's first test report from the phone (0.
 
 ## Next steps
 
-1. Owner: install 0.3.5, try the file viewer, then test what the report lists as not yet tested (an approved edit with
+1. **Speed (the owner's top concern, 2026-12-18):** Linux feels 20 to 40 times slower than the phone.
+   Research: nothing reaches native speed (iOS gives apps no hypervisor). Options: JIT in this
+   emulator via StikDebug's iOS 26/27 protocol (`brk #0xf00d`, `universal.js`), about 1.4 to 5x;
+   ahead-of-time images (`tools/jit_aot` in the emulator), similar, no JIT needed; or switching to
+   SwiptermKit (full Linux kernel, GPLv3 with a no-name term), its own numbers 1.5 to 3x faster
+   without JIT and about 3 to 6x with. The owner is running `bench/bench-arm64` in File-Bridge and in
+   Swipterm on the phone and will push the results to `bench/results/`; compare them with
+   `bench-arm64 compare` (or `bench.c` built here) and decide.
+2. Owner: install 0.3.5, try the file viewer, then test what the report lists as not yet tested (an approved edit with
    Face ID, undo, deletes, `diff`, a database).
-2. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
-3. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
+3. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
+4. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
    server from inside Linux, then runs `install-claude` and `claude --version`.
-4. Large files (report item 3): read part of a file over 200 MB by byte range, and list what is
+5. Large files (report item 3): read part of a file over 200 MB by byte range, and list what is
    inside a zip or .ipa without reading all of it.
-5. After each Claude Code or Codex update, or any "Illegal instruction": run
+6. After each Claude Code or Codex update, or any "Illegal instruction": run
    `tools/insncheck/check.sh` (Claude Code) or `check.sh @openai/codex/linux-arm64` on the PC.
-6. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
+7. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
    preparation iOS 26+ needs, see "Research" below), more terminal keys, several shells.
 
 ## The owner
@@ -119,6 +127,7 @@ tries to get around iOS. Picked folders work everywhere.
 | `Linux/NOTICE.md` | GPLv3 terms of the emulator |
 | `UITests/WalkTests.swift`, `UITests/computer.py` | Simulator walk-through and the fake computer it talks to |
 | `tools/typecheck/` | Type-checks the app without Xcode, against stand-ins for Apple's frameworks |
+| `bench/` | `bench.c` speed test, prebuilt `bench-arm64`, `results/` from each environment |
 | `tools/insncheck/` | Lists the instructions in a Linux program the emulator would stop on; tests `fb_simd.c` in qemu |
 | `.github/workflows/build.yml` | Builds the unsigned .ipa on every push |
 | `.github/workflows/screens.yml` | "Walk": runs the walk-through in the Simulator, keeps screenshots |
@@ -203,6 +212,9 @@ tries to get around iOS. Picked folders work everywhere.
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-18**: speed research (see Next steps) and `bench/`, a C speed test for comparing
+  File-Bridge's Linux with Swipterm's on the phone.
 
 - **2026-12-18, 0.3.5**: from the owner's first test report: private keys in property lists
   (key names, `<data>` values) are masked; reading past the end of a file says so. A file viewer
