@@ -28,6 +28,8 @@ public struct GridItem { public enum Size { case fixed(CGFloat), flexible(minimu
 public struct LazyVGrid<C: View>: Prim { public init(columns: [GridItem], alignment: HorizontalAlignment = .center, spacing: CGFloat? = nil, @ViewBuilder content: () -> C) {} }
 extension Group { public init(@ViewBuilder content: () -> Content) { fatalError() } }
 public enum ColorScheme { case light, dark }
+public struct AccessibilityChildBehavior { public static let contain = Self(), combine = Self(), ignore = Self() }
+extension View { public func accessibilityElement(children: AccessibilityChildBehavior = .ignore) -> some View { self } }
 public struct ScrollIndicatorVisibility { public static let hidden = Self(), visible = Self() }
 extension Text { public func strikethrough(_ on: Bool = true) -> Text { self } }
 extension View {

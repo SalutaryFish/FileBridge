@@ -14,11 +14,16 @@ final class WalkTests: XCTestCase {
         if !e.waitForExistence(timeout: wait) { shot("missing"); tell("missing.txt", app.debugDescription); XCTFail("Not on screen: \(what)") }
         return e
     }
-    private func button(_ t: String) -> XCUIElement { app.buttons[t].firstMatch }
-    private func text(_ t: String) -> XCUIElement { app.staticTexts[t].firstMatch }
+    /// The screen in front. The ones under it stay alive, and would be found too.
+    private var page: XCUIElement { let f = app.otherElements["front"].firstMatch; return f.exists ? f : app }
+    private func button(_ t: String) -> XCUIElement { page.buttons[t].firstMatch }
+    private func text(_ t: String) -> XCUIElement { page.staticTexts[t].firstMatch }
     /// A row of a list: a button with these words somewhere in it.
-    private func row(_ t: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
-    private func anything(_ t: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+    private func row(_ t: String) -> XCUIElement { page.buttons.matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+    private func anything(_ t: String) -> XCUIElement { page.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", t)).firstMatch }
+    /// Menus, the sides and the notices are not part of a screen.
+    private func over(_ t: String) -> XCUIElement { app.buttons[t].firstMatch }
+    private func side(_ t: String) -> XCUIElement { app.staticTexts[t].firstMatch }
     /// Some tabs are under More.
     private func tab(_ t: String) {
         let e = app.buttons["tab-\(t)"]
@@ -64,7 +69,7 @@ final class WalkTests: XCTestCase {
         see(text("Choose what agents may open"), "access welcome"); shot("05-access")
         button("Add a place").tap()
         see(button("Check what this device allows"), "adding a place").tap(); sleep(1); shot("06-new-place")
-        let field = app.textFields["/full/path/to/a/folder"]
+        let field = page.textFields["/full/path/to/a/folder"]
         field.tap(); field.typeText("\(dir)/files")
         press(button("Add"), until: button("Ask"), "the place's levels")
         press(button("Ask"), until: anything("Every change waits for your yes"), "the place asks"); sleep(1); shot("07-place")
@@ -74,9 +79,9 @@ final class WalkTests: XCTestCase {
         tab("Files")
         see(row("files"), "the place in Files").tap()
         see(row("plan.txt"), "the folder", 20); sleep(1); shot("09-folder")
-        button("Details").tap(); see(text("What they did here").exists ? text("What they did here") : text("Agents"), "details"); sleep(1); shot("10-details")
-        button("Close").tap()
-        button("More").tap(); see(button("New folder"), "the folder menu"); sleep(1); shot("11-folder-menu"); button("New folder").tap()
+        button("Details").tap(); see(side("Agents"), "details"); sleep(1); shot("10-details")
+        over("Close").tap(); sleep(1)
+        button("More").tap(); see(over("New folder"), "the folder menu"); sleep(1); shot("11-folder-menu"); over("New folder").tap()
         let named = see(app.textFields["Name of the folder"], "the name of the folder"); named.tap(); named.typeText("drafts"); button("Save").tap()
         see(row("drafts"), "the new folder"); XCTAssertTrue(FileManager.default.fileExists(atPath: "\(dir)/files/drafts"), "the folder is on disk")
         row("Recent").tap(); see(anything("Changed in the last two weeks"), "a quick view"); see(row("plan.txt"), "the recent file", 20); shot("12-recent")
@@ -92,16 +97,16 @@ final class WalkTests: XCTestCase {
         see(button("Undo"), "the saved change"); sleep(1); shot("16-saved")
 
         // The changed file opens from here, and can be edited. Going back returns to the change.
-        button("More").tap(); see(button("Open the file"), "the change's menu").tap()
-        let shown = see(app.textViews.firstMatch, "the file viewer", 20)
+        button("More").tap(); see(over("Open the file"), "the change's menu").tap()
+        let shown = see(page.textViews.firstMatch, "the file viewer", 20)
         XCTAssertTrue((shown.value as? String ?? "").contains("Launch on Friday"), "the viewer shows the edited file"); shot("17-file")
         button("Edit").tap(); sleep(1); app.typeText("Mine. "); sleep(1); shot("18-editing"); button("Done").tap(); sleep(2)
         let now = (try? String(contentsOfFile: "\(dir)/files/plan.txt", encoding: .utf8)) ?? ""
         XCTAssertTrue(now.contains("Mine. ") && now.contains("Launch on Friday"), "the edit was saved: \(now)")
         goBack(to: button("Undo"), "the change after leaving the file")
         goBack(to: text("Today"), "Review after leaving the change")
-        pull(0.3, 0.95); see(text("Filters"), "the filters"); shot("19-filters"); pull(0.7, 0.05)
-        XCTAssertFalse(text("Filters").exists, "the filters should have closed")
+        pull(0.3, 0.95); see(side("Filters"), "the filters"); shot("19-filters"); pull(0.7, 0.05)
+        XCTAssertFalse(side("Filters").exists, "the filters should have closed")
 
         // Folders say who was busy in them.
         tab("Files"); sleep(1); shot("20-marks")
@@ -112,8 +117,8 @@ final class WalkTests: XCTestCase {
         tab("Chat"); sleep(1); shot("22-chat")
         pull(0.3, 0.95); see(app.textFields["Search chats"], "chat list"); shot("23-chats"); pull(0.7, 0.05)
         XCTAssertFalse(app.textFields["Search chats"].exists, "the list should have closed")
-        pull(0.7, 0.05); see(text("Usage"), "usage"); shot("24-usage"); pull(0.3, 0.95)
-        XCTAssertFalse(text("Usage").exists, "usage should have closed")
+        pull(0.7, 0.05); see(side("Memory of this chat").exists ? side("Memory of this chat") : side("This chat"), "usage"); shot("24-usage"); pull(0.3, 0.95)
+        XCTAssertFalse(side("This chat").exists, "usage should have closed")
         pull(0.8, 0.3, y: 0.935)
         see(text("Run your agent on this phone"), "Terminal after swiping the tab bar")
         pull(0.01, 0.12)
@@ -134,7 +139,7 @@ final class WalkTests: XCTestCase {
         // Half-typed text stays when you look at another tab.
         tab("Chat")
         see(row("Opus"), "a model of Claude Code")
-        let box = see(app.textViews.firstMatch.exists ? app.textViews.firstMatch : app.textFields["Ask about your files"], "message box")
+        let box = see(page.textViews.firstMatch.exists ? page.textViews.firstMatch : page.textFields.firstMatch, "message box")
         box.tap(); box.typeText("/"); sleep(1); shot("28-commands"); box.typeText(XCUIKeyboardKey.delete.rawValue)
         box.typeText("half a thought"); tab("Review"); sleep(1); tab("Chat")
         XCTAssertTrue(app.debugDescription.contains("half a thought")); shot("29-chat")
@@ -159,7 +164,7 @@ final class WalkTests: XCTestCase {
 
         // A chat on Claude Code. Nobody is signed in here, and hearing exactly that proves the way there and back.
         tab("Chat"); button("Send").tap(); sleep(2); shot("34-asking")
-        see(anything("Claude Code is not signed in"), "Claude Code's answer in the chat", 120); shot("35-not-signed-in")
+        see(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Claude Code is not signed in")).firstMatch, "Claude Code's answer in the chat", 120); shot("35-not-signed-in")
         // The chat still works after it, and the terminal does too.
         see(button("Send"), "the message box is free again", 20)
         tell("finished", "1")

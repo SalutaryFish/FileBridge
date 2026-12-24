@@ -19,12 +19,14 @@ struct Screens: View {
                 ForEach(app.pages, id: \.self) { p in
                     screen(p)
                         .frame(width: width, height: geo.size.height)
-                        .background(C.ground)
+                        .background(p.back)
                         .overlay { if p != top { Color.black.opacity(0.18 * (1 - drag / max(width, 1))).allowsHitTesting(false) } }
                         .offset(x: p == top ? drag : p == under ? -width * 0.28 * (1 - drag / max(width, 1)) : 0)
                         .opacity(p == top || p == under ? 1 : 0)
                         .zIndex(p == top ? 2 : p == under ? 1 : 0)
                         .allowsHitTesting(p == top && drag == 0)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier(p == top ? "front" : "behind")
                         .accessibilityHidden(p != top || app.left > 0 || app.right > 0)
                 }
                 if app.left > 0 || app.right > 0 { sides(width) .zIndex(3) }
@@ -118,5 +120,12 @@ struct Screens: View {
             }
         case .none: break
         }
+    }
+}
+
+extension AppModel.Page {
+    /// Its own background, also behind the clock at the top.
+    var back: Color {
+        switch screen { case nil: tab == .chat || tab == .terminal ? C.ground : C.card; case .accounts?: C.ground; default: C.card }
     }
 }

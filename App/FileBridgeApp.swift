@@ -23,7 +23,7 @@ struct RootView: View {
 
     var body: some View {
         ZStack(alignment: .leading) {
-            C.ground.ignoresSafeArea()
+            (app.locked || !app.setupDone || app.fatal != nil ? C.ground : app.gateState.paused ? C.badSoft : app.page.back).ignoresSafeArea()
             if app.locked {
                 LockView()
             } else if let why = app.fatal {
