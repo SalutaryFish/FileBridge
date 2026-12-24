@@ -49,6 +49,9 @@ final class ClaudeCodeTests: XCTestCase {
     func testProblems() {
         let out = read([#"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}"#])
         eq(out.end??.kind, .signIn)
+        let notice = read([#"{"type":"assistant","message":{"id":"m","model":"<synthetic>","content":[{"type":"text","text":"Not logged in · Please run /login"}]}}"#,
+                           #"{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}"#])
+        eq(notice.events.count, 0, "a notice is not a reply"); eq(notice.end??.kind, .signIn)
         eq(read([#"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["No conversation found with session ID: 1"]}"#]).end??.message, ClaudeCodeReader.lostSession)
         eq(ClaudeCodeReader.problem("You've hit your session limit · resets 3pm").kind, .limit)
         yes(read([#"{"type":"result","subtype":"error_during_execution"}"#]).end??.kind == .other)

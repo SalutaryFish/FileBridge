@@ -91,6 +91,11 @@ struct ChatView: View {
                     if all.isEmpty, app.allModels.isEmpty { connect }
                     ForEach(all) { m in MessageView(message: m, results: results, last: m.id == last && run == nil) }
                     if let r = run { LiveView(run: r) }
+                    else if let l = all.last, l.role != .assistant {
+                        // Something went wrong before an answer came.
+                        Button { app.retry() } label: { Label("Ask again", systemImage: "arrow.clockwise").font(.footnote.weight(.semibold)).foregroundStyle(C.accent).frame(minHeight: 36) }
+                            .buttonStyle(.plain).frame(maxWidth: .infinity, alignment: .trailing)
+                    }
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 16)

@@ -167,6 +167,8 @@ final class WalkTests: XCTestCase {
         see(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Claude Code is not signed in")).firstMatch, "Claude Code's answer in the chat", 180); shot("35-not-signed-in")
         // The chat still works after it.
         see(button("Send"), "the message box is free again", 20)
+        see(button("Ask again"), "a way to ask again")
+        XCTAssertFalse(anything("Please run /login").exists, "Claude Code's own notice is not shown as a reply")
         tell("finished", "1")
     }
 }

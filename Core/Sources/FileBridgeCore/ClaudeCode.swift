@@ -137,7 +137,8 @@ struct ClaudeCodeReader: Sendable {
         if case .string? = j["parent_tool_use_id"] { return }
         switch j["type"]?.stringValue {
         case "stream_event": stream(j["event"] ?? .null, &out)
-        case "assistant": assistant(j["message"] ?? .null, &out)
+        // Its own notices, like "Not logged in", are no answer from a model. The result says the same.
+        case "assistant": if j["message"]?["model"] != "<synthetic>" { assistant(j["message"] ?? .null, &out) }
         case "user":
             for b in j["message"]?["content"]?.arrayValue ?? [] where b["type"] == "tool_result" { toolResult(b, &out) }
         case "rate_limit_event": if let l = PlanLimits(j["rate_limit_info"] ?? .null) { out.append(.limits(l)) }
