@@ -3,12 +3,36 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-24, after redesigning the model in `site/` from the owner's notes (branch `file_access_test`).
+Last updated: 2026-12-24, after building the new UI into the app, with chats on a Claude plan as an option (0.6.0, branch `new-ui`).
 
 ## Status right now
 
-- **`site/` is a clickable model of the app**, private at https://claude.ai/artifact/2vsfzepGTZiSii4AZC7vpv.
-  Nothing in it is in the app yet. Plain HTML, CSS and scripts, no build; open `site/index.html` through
+- **0.6.0 has the new UI in the real app** (branch `new-ui`, not merged; it holds 0.5.0 too). 79 Core tests, GitHub's Build (run 51670762483) and the whole Walk (run 51668116936) pass;
+  the Walk ends with a chat on the real Claude Code in Linux, which answers that nobody is signed in. Two small fixes came after that Walk (its own
+  notices are no replies, Ask again); their Walk was still waiting for a free Mac.
+  Not yet tried on the owner's iPhone. What is where:
+  - `AppModel.stacks`: every tab has its own stack of screens, so a file opened from a chat goes back to that chat.
+    `App/Sides.swift` is what slides in (left: chats, filters; right: usage, details). `App/Navigation.swift` decides swipes.
+  - `App/Prefs.swift` holds every setting (`UserDefaults`, key `prefs`); a setting added later keeps its default. `SettingsTab.swift` lists them.
+  - `App/ReviewTab.swift` on `Core/.../Review.swift`: the log as entries and tasks, search, undo of many, parts of an edit.
+    The log is now `log.jsonl`, appended to, so it stays quick at any length. An old one is moved over by itself.
+  - `App/Folders.swift` on `Core/.../OwnerFiles.swift`: the file manager. The owner's own changes are kept and undone like an agent's, without questions.
+  - `AppModel.heat`: the colours on files and folders agents are busy with.
+- **Chat on a Claude plan is an option, off by default** (Settings, Chat). The owner asked for it after timing `claude -p "say hi"`
+  on the iPhone: 3.65 s. How it works:
+  - `ClaudeCode.swift` (Core) builds the command and reads what it prints; `App/ClaudeCodeChat.swift` keeps one program open between
+    messages, so only the first waits. It is the unmodified `claude`, piped as `fb-chat-in KEY | claude … | fb-chat-out KEY`; both ends are
+    commands of the app (`Linux.swift`), as SwiptermKit's `spawn` has no pipes.
+    They are called by full path (`/run/host-bin/`): only a login has that folder on its PATH. Without it the first version hung.
+  - It has no tools of its own (`--tools ""`), only File-Bridge's MCP server with a code made for that chat (`Bridge.openChat`), so the
+    gate knows which chat asks and the chat's mode applies. File-Bridge never reads the sign-in; it only checks that the file exists.
+  - Never add `--bare`: it ignores the plan's sign-in. It is due to become the default for `-p`; then a flag to turn it off is needed.
+  - Before this goes to other people, ask Anthropic (see Research). Do not put their name or logo in the name of a feature.
+  - Not tried yet: a real answer on the phone with a plan signed in, its memory use next to an agent in the Terminal, Stop, and going to another app midway.
+- Not brought over from the model: tags and stars, columns side by side, a text size for the whole app, thumbnails in the grid,
+  the map of what takes up space, and "make shorter" in chat.
+- **`site/` is a clickable model of the app**, private at https://claude.ai/artifact/2vsfzepGTZiSii4AZC7vpv,
+  and the reference for how the app should look and behave. Plain HTML, CSS and scripts, no build; open `site/index.html` through
   any local web server. **Redesigned on 2026-12-24 from the owner's notes**, and filled with about 40 places,
   1,000 files and 350 log entries (`js/bulk.js`) so that designs are judged at real size. What it settles:
   - **One layout in every tab**: where to look on the left, the list, the thing in front of you on the
@@ -106,12 +130,9 @@ Last updated: 2026-12-24, after redesigning the model in `site/` from the owner'
 
 ## Next steps
 
-1. **Owner: go through the redesigned model in `site/`** and say what to build in the app first. Suggested order:
-   Review as the log with tasks, then the two sides with swipes, Files columns and filter bar, Settings, Access.
-   Needed in Core first: a task name for each agent session, and the text before and after kept with each log
-   entry (now in the snapshots). Claude Code's plan limits can be read (`/usage` sent as a prompt, and
-   `rate_limit_event` in its JSON output), not tried here; the model shows made-up numbers for them. Cost for API keys can be worked out from each reply's `usage`.
-   **And try 0.5.0**, the new tools from Claude Code and `fb` in Linux. Then the second group of tools:
+1. **Owner: install 0.6.0 and try it**: the swipes, Files with real folders, Review with a real log, then Settings, Chat, "Chat with
+   your Claude plan" with Claude Code signed in. Say what feels off. Then merge `new-ui`.
+   **And the tools of 0.5.0**, from Claude Code and `fb` in Linux. Then the second group of tools:
    one approval for a `patch` over several files, `zip`/`.ipa` contents, checksums and file details,
    deleting a folder. Later: pictures and PDFs, editing databases, undo for agents.
 2. **JIT, opt-in through StikDebug** (the owner put this off on 2026-12-24; closes the compute gap, about 4x): when StikDebug starts the app
@@ -184,7 +205,12 @@ tries to get around iOS. Picked folders work everywhere.
 | `Core/.../TerminalFilter.swift` | Catches "open this link" messages from Linux |
 | `App/` | SwiftUI screens, Keychain, Face ID, folder picking, network listeners |
 | `App/Navigation.swift`, `App/Swipe.swift` | Screen stack and the window-wide swipe handling |
-| `App/FilesView.swift` | Your own file viewer: folders, text, databases, Quick Look, Share |
+| `App/FilesView.swift` | One file: text and editing, databases, Quick Look, Share |
+| `App/Folders.swift` | Places, folders and quick views in Files |
+| `App/ReviewTab.swift`, `AccessTab.swift`, `BridgeView.swift`, `SettingsTab.swift` | The other tabs |
+| `App/Sides.swift`, `App/Prefs.swift` | What slides in from the sides; every setting |
+| `App/ClaudeCodeChat.swift`, `Core/.../ClaudeCode.swift` | Chats on the real Claude Code in Linux |
+| `Core/.../Review.swift`, `OwnerFiles.swift` | The log as entries and tasks; the owner's own changes to files |
 | `App/Linux/Linux.swift` | Linux on SwiptermKit: makes the disk, boots, terminal, `xdg-open` as an app command |
 | `App/Linux/LinuxFiles.swift` | Files added to Alpine: `fb-setup`, `install-claude`, `install-codex`, `fb-connect`, profile |
 | `App/TerminalTab.swift` | Terminal tab, SwiftTerm view, in-app Safari for sign-in |
@@ -199,7 +225,7 @@ tries to get around iOS. Picked folders work everywhere.
 
 ## Building and checking
 
-- Core tests, anywhere with Swift 6: `swift test --package-path Core` (64 tests, all pass; the 3 for `fb` need busybox
+- Core tests, anywhere with Swift 6: `swift test --package-path Core` (79 tests, all pass; the 3 for `fb` need busybox
   and curl on PATH and run on Linux only).
   In `nix develop` on the Linux PC, Swift does not see Nix's sqlite headers ("'sqlite3.h' file
   not found"). Pass them on: `for f in $NIX_CFLAGS_COMPILE; do a+=(-Xcc $f); done; swift test
@@ -229,6 +255,9 @@ tries to get around iOS. Picked folders work everywhere.
 - GitHub's `xcode-27` runner has iOS 27 Simulators. `macos-latest` stops at iOS 26.5.
 - Swipes: a window-level UIPanGestureRecognizer (`App/Swipe.swift`) is the only way that took
   the touch away from buttons it passed over. SwiftUI gestures pressed them.
+- XCUITest finds the screens that are kept alive under the front one, `accessibilityHidden` or not. The front one has the
+  identifier `front`; look for things inside it. Menus, the sides and the notices are outside it.
+- `<synthetic>` as the model of a message from Claude Code means one of its own notices, like "Not logged in", not a reply.
 - XCUITest: give the terminal a lookup that picks `.firstMatch`; two elements share its name.
 - In the Simulator, Face ID matches are faked with `notifyutil -p com.apple.BiometricKit_Sim.pearl.match`.
 - The emulator copies its file database by path, so unpacking the Linux system onto the phone
@@ -251,7 +280,7 @@ tries to get around iOS. Picked folders work everywhere.
   Free, Pro or Max plans. API keys only for the built-in chat. Running the real, unmodified
   Claude Code in Linux and signing in there is allowed.
   https://code.claude.com/docs/en/legal-and-compliance.md
-- **Chat on a Claude plan instead of an API key** (asked by the owner, researched 2026-12-24, nothing built):
+- **Chat on a Claude plan instead of an API key** (researched and built 2026-12-24, see Status):
   - Using the plan's sign-in ourselves, as OpenCode did, is forbidden, and Anthropic has blocked it since January 2026.
   - **Max and Ultra include $100 and $200 of API credit a month** (since October 2026; not Free or Pro). It works
     with the chat as it is: link a Console organization under claude.ai, Settings, Billing, and use a key from it.
@@ -262,7 +291,8 @@ tries to get around iOS. Picked folders work everywhere.
     https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan
   - For the owner's own phone that looks like ordinary use. For an app given to others it is unclear: a user may sign
     in to the unmodified Claude Code, but products may not offer claude.ai login or plan limits without approval. Ask Anthropic first.
-  - Unknown until tried on the iPhone: how long `claude -p` takes to start, its memory, and two programs in Linux at once.
+  - On the owner's iPhone `claude -p "say hi"` takes 3.65 s, start included. Its memory, and two programs in Linux at once, are untested.
+  - Each reply comes with a `rate_limit_event`: how much of the 5-hour and 7-day limits is used, and when they start over.
 - **ChatGPT**: "Sign in with ChatGPT" lets Plus and Pro users use their plan in other apps.
   The open-source flow (no client secret, `ext_agent_host_id` per install, callback on
   127.0.0.1) is implemented in `SignIn.swift` but has never been tried with a live account.
@@ -285,6 +315,8 @@ tries to get around iOS. Picked folders work everywhere.
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-24, 0.6.0** (branch `new-ui`): the new UI in the app, and chats on the owner's Claude plan through Claude Code in Linux, as an option.
 
 - **2026-12-24**: researched running Chat on a Claude plan (see Research). Nothing built.
 
