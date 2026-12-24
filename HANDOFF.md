@@ -7,9 +7,8 @@ Last updated: 2026-12-24, after building the new UI into the app, with chats on 
 
 ## Status right now
 
-- **0.6.0 has the new UI in the real app** (branch `new-ui`, not merged; it holds 0.5.0 too). 79 Core tests, GitHub's Build (run 51670762483) and the whole Walk (run 51668116936) pass;
-  the Walk ends with a chat on the real Claude Code in Linux, which answers that nobody is signed in. Two small fixes came after that Walk (its own
-  notices are no replies, Ask again); their Walk was still waiting for a free Mac.
+- **0.6.0 has the new UI in the real app** (branch `new-ui`, not merged; it holds 0.5.0 too). 79 Core tests, GitHub's Build (run 51670762483) and Walk (run 51670762350) pass on `ad448aa`;
+  the Walk ends with a chat on the real Claude Code in Linux, which answers that nobody is signed in.
   Not yet tried on the owner's iPhone. What is where:
   - `AppModel.stacks`: every tab has its own stack of screens, so a file opened from a chat goes back to that chat.
     `App/Sides.swift` is what slides in (left: chats, filters; right: usage, details). `App/Navigation.swift` decides swipes.
