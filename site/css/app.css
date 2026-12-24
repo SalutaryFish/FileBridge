@@ -24,7 +24,7 @@
 :root[data-accent="graphite"] { --accent: light-dark(#3c3c47, #d6d6df); --accent-soft: light-dark(#e6e6ec, #33333d); --bubble: light-dark(#e2e2ea, #33333d); --bubble-ink: light-dark(#16161b, #f5f5f7); }
 *, ::before, ::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; overscroll-behavior: none; }
 body { background: var(--ground); color: var(--ink); font: 15px/1.45 var(--ui); -webkit-text-size-adjust: 100%; overflow: hidden; }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
@@ -194,6 +194,7 @@ kbd { background: var(--raised); border-radius: 5px; padding: 2px 6px; font-size
 
 /* Editor */
 #strip { display: flex; gap: 3px; overflow-x: auto; scrollbar-width: none; padding: 7px 10px 0; flex: none; } .stab { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 5px 0 10px; border-radius: 10px; font-size: 13px; flex: none; max-width: 210px; color: var(--dim); } button.stab { padding-right: 12px; } .stab.on { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); } .stab > button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; height: 100%; } .stab span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .stab .ph { font-size: 15px; } .tx { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; } .tx .ph { font-size: 12px; } .dirty { width: 7px; height: 7px; border-radius: 50%; background: var(--wait); flex: none; }
+.backto { display: inline-flex; align-items: center; gap: 2px; height: 38px; padding: 0 8px 0 4px; border-radius: 10px; font-size: 14px; font-weight: 550; color: var(--accent); flex: none; }
 #ehead { display: flex; align-items: center; gap: 5px; padding: 7px 12px; border-bottom: 1px solid var(--line); } .etitle { flex: 1; min-width: 0; } .etitle b, .etitle .link { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; } .etitle .link { font-weight: 400; } #app.is-narrow #ehead .seg span, #app:not(.is-narrow) #ehead .seg button:not([aria-pressed="true"]) span { display: none; } .is-narrow #ehead { padding: 6px 6px; gap: 2px; } .is-narrow .etitle > * { display: none; } .is-narrow #ehead .seg button { min-width: 32px; padding: 0 5px; }
 #findbar { display: grid; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--side); } #findbar .in { height: 36px; } #f-n { font-size: 12.5px; color: var(--faint); white-space: nowrap; } #findbar .two { gap: 5px; }
 #ebody { flex: 1; min-height: 0; display: flex; background: var(--card); } #cmhost, #pv { flex: 1; min-width: 0; } #pv { overflow: auto; } #ebody.m-split #pv { border-left: 1px solid var(--line); } .is-narrow #ebody.m-split { flex-direction: column; } .is-narrow #ebody.m-split > * { min-height: 0; } .is-narrow #ebody.m-split #pv { border: 0; border-top: 1px solid var(--line); }

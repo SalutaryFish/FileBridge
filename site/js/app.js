@@ -530,6 +530,7 @@ Object.assign(ACT, {
     const k = el.dataset.t,
       same = S.ui.tab === k;
     closePanel();
+    E.from = null;
     // Tapping the tab you are on goes to its start.
     if (same && k === "files") return E.path ? ACT.browse() : go("");
     if (same && narrow()) return closeSide();

@@ -32,9 +32,9 @@ function sidesDrawn() {
 /** Where a swipe to the right goes back to, if anywhere. */
 function backStep() {
   if (S.ui.tab !== 'files') return null;
-  if (E.path) return () => ACT.browse();
+  if (E.path) return () => ACT.edback();
   if (S.ui.swipeR === 'list') return null;
-  return pane().back.length ? () => ACT.back() : pane().dir ? () => ACT.up() : null;
+  return pane().back.length || cameFrom() ? () => ACT.back() : pane().dir ? () => ACT.up() : null;
 }
 const swipe = { on: null };
 /** True when something under the finger scrolls sideways in that direction, or wants the drag for itself. */
@@ -91,7 +91,11 @@ function swipeEnd() {
   return true;
 }
 document.addEventListener('touchstart', e => { if (e.touches.length === 1) swipeStart(e.touches[0].clientX, e.touches[0].clientY, e.target); else swipe.on = null; }, { passive: true });
-document.addEventListener('touchmove', e => { if (swipe.on && swipeMove(e.touches[0].clientX, e.touches[0].clientY) && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => {
+  // The veil behind an open menu takes no drags, so the browser cannot turn one into its own "back".
+  const mine = swipe.on ? swipeMove(e.touches[0].clientX, e.touches[0].clientY) : e.target.id === 'shade';
+  if (mine && e.cancelable) e.preventDefault();
+}, { passive: false });
 document.addEventListener('touchend', () => swipeEnd());
 document.addEventListener('touchcancel', () => { if (swipe.on) { swipe.on.dx = 0; swipeEnd(); } });
 // At phone size on a computer the mouse swipes too.

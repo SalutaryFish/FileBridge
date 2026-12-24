@@ -14,6 +14,7 @@ Last updated: 2026-12-24, after redesigning the model in `site/` from the owner'
   - **One layout in every tab**: where to look on the left, the list, the thing in front of you on the
     right. On a phone the sides slide in. A swipe does what the button in that corner does, so nothing
     is reachable only by swiping (`js/swipe.js`). Swipe right goes back first, then opens the left side.
+    A file opened from Chat, Review, Access or Bridge goes back there, not to its folder (asked for by the owner).
   - **Review is the log.** One list of entries (`S.events`); what waits for a yes is on top. Entries are
     grouped by task, so 60 files are one row. Search looks in changed text too, and takes `in:`, `kind:`,
     `agent:`, `is:`, `ext:`. A change, a task, or everything since a point can be undone, at any age.

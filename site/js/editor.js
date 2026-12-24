@@ -18,6 +18,7 @@ function openFile(p, mode, line) {
   if (!node(p)) return toast(`${P.name(p)} is no longer there`);
   if (isDir(p)) return go(p);
   if (inTrash(p)) return toast('Put it back first');
+  hop(p);
   let t = tab(p);
   if (!t) { t = { p, ver: null }; E.tabs.push(t); if (E.tabs.length > 12) closeTab(E.tabs[0].p, true); }
   const all = modesFor(p).map(m => m[0]);
@@ -44,7 +45,7 @@ function drawEditor() {
   const t = tab(); if (!t) return;
   const n = node(t.p); if (!n) return closeTab(t.p);
   const modes = modesFor(t.p), text = isText(t.p), a = access(t.p);
-  $('#ehead').innerHTML = `<button class="ib" data-act="browse" aria-label="Back to the folder">${ico('caret-left')}</button><div class="etitle"><b>${esc(P.name(t.p))}</b><button class="link" data-act="reveal" data-p="${esc(t.p)}">${esc(P.dir(t.p))}</button></div>
+  $('#ehead').innerHTML = `${cameFrom() ? `<button class="backto" data-act="edback" aria-label="Back to ${TAB[E.from.tab][0]}">${ico('caret-left')}${TAB[E.from.tab][0]}</button>` : `<button class="ib" data-act="edback" aria-label="Back to the folder">${ico('caret-left')}</button>`}<div class="etitle"><b>${esc(P.name(t.p))}</b><button class="link" data-act="reveal" data-p="${esc(t.p)}">${esc(P.dir(t.p))}</button></div>
     ${modes.length > 1 ? `<span class="seg" role="group" aria-label="How to show it">${modes.map(([k, l, i]) => `<button data-act="mode" data-m="${k}" aria-pressed="${t.mode === k}" title="${l}" aria-label="${l}">${ico(i)}<span>${l}</span></button>`).join('')}</span>` : ''}
     ${text ? `<button class="ib" data-act="find" title="Find and replace" aria-label="Find and replace" aria-pressed="${E.find}">${ico('magnifying-glass')}</button>` : ''}<button class="ib" data-act="askabout" data-p="${esc(t.p)}" title="Ask an agent" aria-label="Ask an agent">${ico('sparkle')}</button><button class="ib" data-act="edmenu" aria-label="More">${ico('dots-three-circle')}</button>`;
   const ed = t.mode === 'edit' || t.mode === 'split', pv = !ed || t.mode === 'split';
@@ -215,7 +216,7 @@ function transform(label, fn) {
 }
 
 Object.assign(ACT, {
-  browse: () => { E.path = null; drawFiles(); }, closetab: el => closeTab(el.dataset.p), reveal: el => reveal(el.dataset.p), mode: el => { const t = tab(); saveNow(t); t.mode = el.dataset.m; drawEditor(); },
+  browse: () => { E.path = null; drawFiles(); }, edback: () => cameFrom() ? hopBack() : ACT.browse(), closetab: el => closeTab(el.dataset.p), reveal: el => reveal(el.dataset.p), mode: el => { const t = tab(); saveNow(t); t.mode = el.dataset.m; drawEditor(); },
   save: () => { const t = tab(); if (t) { saveNow(t); toast('Saved'); } },
   find: () => { E.find = !E.find || !$('#f-q').value; const t = tab(); if (E.find && t.mode !== 'edit' && t.mode !== 'split') t.mode = 'edit'; drawEditor(); if (E.find) { const s = t.doc?.getSelection(); if (s && !s.includes('\n')) $('#f-q').value = s; $('#f-q').focus(); $('#f-q').select(); findStep(1, true); } else { E.fm?.forEach(m => m.clear()); } },
   fnext: () => findStep(1), fprev: () => findStep(-1), fopt: el => { el.ariaPressed = el.ariaPressed !== 'true'; findStep(1, true); }, fclose: () => { E.find = false; E.fm?.forEach(m => m.clear()); drawEditor(); },

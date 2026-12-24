@@ -81,9 +81,29 @@ function setView(v) {
 }
 function clearFilters(x = pane()) { Object.assign(x, { q: '', view: '', kind: '', tag: '', age: '', big: '', deep: false, max: PAGE }); if (x.sort === 'used') x.sort = 'name'; F.find = false; }
 
+/** Something opened from another tab: going back returns there, just as it was, and leaves Files as it was. */
+function hop(at, keep) {
+  if (S.ui.tab === 'files') { if (!keep && E.from?.at === at && (E.path || pane().dir) !== at) E.from = null; return; }
+  const x = pane();
+  E.from = { at, tab: S.ui.tab, open: app.dataset.open, path: E.path, pane: { ...x, back: x.back.slice(), fwd: x.fwd.slice(), sel: new Set(x.sel) }, scroll: $$(`#v-${S.ui.tab} :is(#msgs, .list, .dbody)`).map(e => [e, e.scrollTop]) };
+}
+/** Where going back leaves Files for, while the thing that was opened is still in front. */
+const cameFrom = () => E.from && (E.path || pane().dir) === E.from.at ? E.from : null;
+function hopBack() {
+  const f = E.from;
+  E.from = null;
+  saveNow();
+  Object.assign(pane(), f.pane, isDir(f.pane.dir) ? {} : { dir: '' });
+  E.path = f.path && node(f.path) ? f.path : null;
+  showTab(f.tab);
+  if (f.open && narrow()) app.dataset.open = f.open;
+  sidesDrawn();
+  f.scroll.forEach(([e, y]) => (e.scrollTop = y));
+}
 function go(dir, keep) {
   const x = pane(), list = $('.pane.on .list');
   if (!isDir(dir)) dir = '';
+  hop(dir, keep);
   if (list && !E.path) F.at[x.dir] = list.scrollTop;
   if (dir !== x.dir || x.view) { if (!keep && dir !== x.dir) { x.back.push(x.dir); x.fwd = []; } x.dir = dir; x.sel.clear(); clearFilters(x); }
   F.rename = null;
@@ -180,7 +200,7 @@ function paneHTML(x, i) {
   const l = items(x), n = x.sel.size, nar = narrow(), trash = x.view === 'trash', cols = shown('cols').filter(k => k !== 'where' || !(x.view || x.deep)), w = S.work.find(k => k.file && node(k.file));
   const acts = [['copy', 'copy', 'Copy'], ['cut', 'scissors', 'Cut'], ['moveto', 'folder-simple-dashed', 'Move to'], ['batch', 'textbox', 'Rename'], ['tagmenu', 'tag', 'Tags'], ['askabout', 'sparkle', 'Ask an agent'], ['del', 'trash', 'Delete']];
   return `<section class="pane ${i === F.on ? 'on' : ''}" data-key="pane${i}" data-pane="${i}" aria-label="${esc(dirTitle(x.dir))}" style="--cols:${cols.map(k => (F.split ? Math.min(colW(k), 100) : colW(k)) + 'px').join(' ')};--min:${cols.reduce((a, k) => a + colW(k) + 6, F.split ? 300 : 400)}px">
-    ${nar ? (F.find || x.q ? `<div class="bar"><label class="filter wide1">${ico('funnel-simple')}<input id="filter-${i}" data-filter value="${esc(x.q)}" placeholder="Filter by name" aria-label="Filter by name" autocapitalize="off" spellcheck="false"></label><button class="link" data-act="grep">Inside files</button><button class="ib" data-act="nofind" aria-label="Close the filter">${ico('x')}</button></div>` : '') : `<div class="bar"><button class="ib" data-act="back" ${x.back.length ? '' : 'disabled'} title="Back" aria-label="Back">${ico('arrow-left')}</button><button class="ib" data-act="fwd" ${x.fwd.length ? '' : 'disabled'} title="Forward" aria-label="Forward">${ico('arrow-right')}</button>
+    ${nar ? (F.find || x.q ? `<div class="bar"><label class="filter wide1">${ico('funnel-simple')}<input id="filter-${i}" data-filter value="${esc(x.q)}" placeholder="Filter by name" aria-label="Filter by name" autocapitalize="off" spellcheck="false"></label><button class="link" data-act="grep">Inside files</button><button class="ib" data-act="nofind" aria-label="Close the filter">${ico('x')}</button></div>` : '') : `<div class="bar"><button class="ib" data-act="back" ${x.back.length || cameFrom() ? '' : 'disabled'} title="Back${cameFrom() ? ' to ' + TAB[E.from.tab][0] : ''}" aria-label="Back">${ico('arrow-left')}</button><button class="ib" data-act="fwd" ${x.fwd.length ? '' : 'disabled'} title="Forward" aria-label="Forward">${ico('arrow-right')}</button>
       <nav class="crumbs" data-act="editpath" aria-label="Path">${crumbs(x.dir)}</nav>
       <label class="filter">${ico('funnel-simple')}<input id="filter-${i}" data-filter value="${esc(x.q)}" placeholder="Filter by name" aria-label="Filter by name" autocapitalize="off" spellcheck="false"></label>
       ${F.split ? `<button class="ib" data-act="closepane" aria-label="Close this pane">${ico('x')}</button>` : ''}</div>`}
@@ -205,7 +225,7 @@ function drawFiles() {
 function drawTools() {
   const x = pane(), v = S.ui.view;
   const eye = `<div id="eyes-note" ${S.ui.agentEyes ? '' : 'hidden'}>${ico('robot')} You are seeing only what agents can reach. <button class="link" data-act="eyes">Show everything</button></div>`;
-  if (narrow()) return morph($('#tools'), `${x.back.length || x.dir ? `<button class="ib" id="t-corner" data-act="${x.back.length ? 'back' : 'up'}" aria-label="Back">${ico('caret-left')}</button>` : `<button class="ib" id="t-corner" data-act="side" data-s="l" aria-label="Places">${ico('sidebar-simple')}</button>`}
+  if (narrow()) return morph($('#tools'), `${x.back.length || x.dir || cameFrom() ? `<button class="ib" id="t-corner" data-act="${x.back.length || cameFrom() ? 'back' : 'up'}" aria-label="Back${cameFrom() ? ' to ' + TAB[E.from.tab][0] : ''}">${ico('caret-left')}</button>` : `<button class="ib" id="t-corner" data-act="side" data-s="l" aria-label="Places">${ico('sidebar-simple')}</button>`}
     <button class="ttl" data-act="pathmenu"><b><span>${esc(dirTitle(x.dir))}</span>${ico('caret-down')}</b><small>${esc(x.dir ? P.dir(x.dir).replace(/\//g, ' › ') || 'All places' : plural(S.places.length, 'place'))}</small></button>
     <button class="ib ${F.find || x.q ? 'on' : ''}" data-act="findbar" aria-label="Filter by name">${ico('magnifying-glass')}</button><button class="ib" data-act="newmenu" aria-label="New">${ico('plus')}</button><button class="ib" data-act="foldermenu" aria-label="View and more">${ico('dots-three-circle')}</button><button class="ib" data-act="side" data-s="r" aria-label="Details">${ico('info')}</button>${eye}`);
   const B = (act, i, t, o = '') => `<button class="ib" data-act="${act}" title="${t}" aria-label="${t}" ${o}>${ico(i)}</button>`;
@@ -314,13 +334,14 @@ function commitRename(input, cancel) {
 /** Pins, recent files and open tabs follow a file that moves. */
 function moved(from, to) {
   const f = p => P.under(p, from) ? to + p.slice(from.length) : p;
+  if (E.from) E.from.at = f(E.from.at);
   S.pins = S.pins.map(f); S.recent = S.recent.map(f);
   E.tabs.forEach(t => { const q = f(t.p); if (q !== t.p) { if (E.path === t.p) E.path = q; t.p = q; } });
 }
 
 const ACT = {
   go: el => go(el.dataset.d), open: el => openPath(el.dataset.p),
-  back: () => { const x = pane(); if (x.back.length) { x.fwd.push(x.dir); const d = x.back.pop(); go(d, true); } }, fwd: () => { const x = pane(); if (x.fwd.length) { x.back.push(x.dir); go(x.fwd.pop(), true); } },
+  back: () => { const x = pane(); if (cameFrom()) return hopBack(); if (x.back.length) { x.fwd.push(x.dir); const d = x.back.pop(); go(d, true); } }, fwd: () => { const x = pane(); if (x.fwd.length) { x.back.push(x.dir); go(x.fwd.pop(), true); } },
   up: () => { const d = pane().dir; if (d) go(P.dir(d), true); },
   tick: (el) => { const s = pane().sel, p = el.dataset.p; s.has(p) ? s.delete(p) : s.add(p); F.anchor = p; drawFiles(); },
   all: () => { const x = pane(); x.sel = x.sel.size ? new Set() : new Set(items(x)); drawFiles(); }, none: () => { pane().sel.clear(); drawFiles(); },
