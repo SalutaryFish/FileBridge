@@ -135,7 +135,7 @@ struct FileView: View {
     private func load() async {
         do {
             let (data, stamp) = try await app.look(place, path)
-            info = "\(Files.size(stamp.size)), changed \(app.prefs.date(stamp.modified))"
+            info = "\(Files.size(stamp.size)), \(app.prefs.date(stamp.modified))"
             if stamp.sha == sha { return }
             sha = stamp.sha
             if let copy { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }

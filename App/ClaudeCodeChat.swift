@@ -52,12 +52,14 @@ final class ClaudeCodeChats {
         let start = ClaudeCode.Start(key: p.key, session: p.session, resume: resume, model: p.model, effort: p.effort, instructions: Tools.instructions(s.mode))
         try await linux.write(start.config, ClaudeCode.config(url: address, code: code))
         let printed = await linux.pipes.open(p.key), chat = s.id, model = s.model!
-        try await linux.spawn("/bin/sh", ["-c", ClaudeCode.command(start)], ClaudeCode.environment)
+        let ended = try await linux.spawn("/bin/sh", ["-c", ClaudeCode.command(start)], ClaudeCode.environment)
+        // However it ends, the chat hears about it. Without this, a program that never got going would leave it waiting.
+        Task { [linux, key = p.key] in await ended(); await linux.pipes.ended(key) }
         Task { [weak self] in
             var reader = ClaudeCodeReader(model: model)
             for await d in printed { self?.take(reader.push(d), p) }
             // It ended by itself. Its own last words say why.
-            let why = await self?.linux.read("/tmp/fb-chat.log").map { String(decoding: $0.suffix(400), as: UTF8.self) } ?? ""
+            let why = await self?.linux.read(ClaudeCode.log).map { String(decoding: $0.suffix(400), as: UTF8.self) } ?? ""
             p.turn?.finish(throwing: ClaudeCodeReader.problem(why.trimmingCharacters(in: .whitespacesAndNewlines)))
             p.turn = nil
             if self?.programs[chat] === p { self?.programs[chat] = nil }
@@ -89,7 +91,7 @@ final class ClaudeCodeChats {
         p.turn?.finish()
         p.turn = nil
         await linux.pipes.close(p.key)
-        if busy { try? await linux.spawn("/bin/sh", ["-c", ClaudeCode.kill(p.session)], ClaudeCode.environment) }
+        if busy { _ = try? await linux.spawn("/bin/sh", ["-c", ClaudeCode.kill(p.session)], ClaudeCode.environment) }
     }
     func endAll() async { for id in Array(programs.keys) { await end(id) } }
 }

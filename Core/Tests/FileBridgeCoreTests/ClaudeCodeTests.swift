@@ -57,6 +57,8 @@ final class ClaudeCodeTests: XCTestCase {
     func testCommand() throws {
         let id = UUID(), a = ClaudeCode.command(.init(key: "k1", session: id, resume: false, model: "opus", effort: .low, instructions: "It's yours"))
         yes(a.contains("'--tools' ''")); yes(a.contains("'It'\\''s yours'")); yes(a.contains("'--session-id' '\(id.uuidString.lowercased())'"))
+        // A program started directly does not have the app's commands on its PATH.
+        yes(a.contains("/run/host-bin/fb-chat-in k1 | ") && a.contains(" | /run/host-bin/fb-chat-out k1;"))
         no(a.contains("bare")); no(a.contains("dangerously"))
         yes(ClaudeCode.command(.init(key: "k1", session: id, resume: true, model: "opus", effort: .low, instructions: "")).contains("'--resume'"))
         for d in [ClaudeCode.say("two\nlines"), ClaudeCode.interrupt("r")] { eq(d.filter { $0 == 10 }.count, 1) }

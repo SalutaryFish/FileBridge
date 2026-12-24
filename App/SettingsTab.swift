@@ -171,7 +171,7 @@ private struct SettingRow: View {
 
             Setting(page: .tabs, title: "Drag to arrange", about: "Tabs below the line go under More", below: true,
                     control: AnyView(OrderList(on: bind(\.bar), off: bind(\.more), line: "Under More", least: 1, most: 5, name: \.rawValue, icon: \.icon))),
-            pick(.tabs, "Open the app on", [nil] + AppModel.Tab.allCases.map(Optional.some), { $0?.rawValue ?? "Chat, or Bridge without an account" }, \.start),
+            pick(.tabs, "Open the app on", about: "Automatic is Chat, or Bridge while there is no account", [nil] + AppModel.Tab.allCases.map(Optional.some), { $0?.rawValue ?? "Automatic" }, \.start),
             sw(.tabs, "Names under the icons", \.labels),
 
             sw(.files, "Show folders as a grid", \.grid),

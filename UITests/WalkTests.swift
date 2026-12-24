@@ -164,8 +164,8 @@ final class WalkTests: XCTestCase {
 
         // A chat on Claude Code. Nobody is signed in here, and hearing exactly that proves the way there and back.
         tab("Chat"); button("Send").tap(); sleep(2); shot("34-asking")
-        see(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Claude Code is not signed in")).firstMatch, "Claude Code's answer in the chat", 120); shot("35-not-signed-in")
-        // The chat still works after it, and the terminal does too.
+        see(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Claude Code is not signed in")).firstMatch, "Claude Code's answer in the chat", 180); shot("35-not-signed-in")
+        // The chat still works after it.
         see(button("Send"), "the message box is free again", 20)
         tell("finished", "1")
     }

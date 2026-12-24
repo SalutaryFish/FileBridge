@@ -159,6 +159,7 @@ final class AppModel {
     /// From the tab bar. The tab you are on goes back to its start.
     func go(_ t: Tab) {
         (left, right, moreTabs) = (0, 0, false)
+        hideKeyboard()
         if t == tab { stacks[t] = [] }
         tab = t
         if !opened.contains(t) { opened.append(t) }
@@ -167,7 +168,11 @@ final class AppModel {
     func push(_ s: Screen) {
         (left, right) = (0, 0)
         guard stack.last != s else { return }
+        hideKeyboard()
         stacks[tab, default: []].append(s)
+    }
+    private func hideKeyboard() {
+        for s in UIApplication.shared.connectedScenes { (s as? UIWindowScene)?.windows.forEach { $0.endEditing(true) } }
     }
     func back() { if !stack.isEmpty { stacks[tab]!.removeLast() } }
     /// Swaps what is on top, as when one decision leads to the next.

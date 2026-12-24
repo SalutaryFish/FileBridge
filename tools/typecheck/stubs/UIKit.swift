@@ -7,7 +7,7 @@ public class UIColor: @unchecked Sendable {
 }
 public struct UIBackgroundTaskIdentifier: Hashable, Sendable {}
 @MainActor open class UIScene: NSObject {}
-@MainActor open class UIWindow: NSObject { public var isKeyWindow: Bool { true } ; public override init() {} }
+@MainActor open class UIWindow: NSObject { public var isKeyWindow: Bool { true } ; public override init() {}; @discardableResult public func endEditing(_ force: Bool) -> Bool { true } }
 @MainActor open class UIWindowScene: UIScene { public var windows: [UIWindow] { [] } }
 @MainActor open class UIApplication: NSObject {
   public static var shared: UIApplication { UIApplication() }

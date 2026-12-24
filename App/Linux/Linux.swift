@@ -275,10 +275,13 @@ final class LinuxMachine {
 
     // MARK: For chats on Claude Code
 
-    /// Runs a program beside the terminal, without waiting for it.
-    func spawn(_ path: String, _ arguments: [String], _ environment: [String: String]) async throws {
+    /// Runs a program beside the terminal, without waiting for it. What comes back waits until it has ended.
+    func spawn(_ path: String, _ arguments: [String], _ environment: [String: String]) async throws -> @Sendable () async -> Void {
         guard let runtime else { throw ProviderError(kind: .other, message: "Linux is not running.") }
-        do { _ = try await runtime.spawn(.init(executablePath: path, arguments: arguments, environment: environment, workingDirectory: "/root")) }
+        do {
+            let process = try await runtime.spawn(.init(executablePath: path, arguments: arguments, environment: environment, workingDirectory: "/root"))
+            return { _ = await process.termination }
+        }
         catch { throw ProviderError(kind: .other, message: "Linux could not start Claude Code. \(error.localizedDescription)") }
     }
     func exists(_ path: String) async -> Bool { await (try? runtime?.fileSystem.stat(path)) != nil }

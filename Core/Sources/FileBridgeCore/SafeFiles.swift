@@ -147,6 +147,9 @@ struct SafeFiles: Sendable {
         defer { close(fd); if !done { unlinkat(dir, temp, 0) } }
 
         var finalMode = mode_t(mode ?? 0o644)
+        #if canImport(Darwin)
+        var made: timespec?
+        #endif
         if expecting != nil {
             let src = openat(dir, last, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
             guard src >= 0 else { throw fail(path) }
@@ -154,6 +157,8 @@ struct SafeFiles: Sendable {
             var st = stat()
             if mode == nil, fstat(src, &st) == 0 { finalMode = st.st_mode & 0o7777 }
             #if canImport(Darwin)
+            var old = stat()
+            if fstat(src, &old) == 0 { made = old.st_birthtimespec }
             // Keep extended attributes and the file's data-protection class.
             _ = fcopyfile(src, fd, nil, copyfile_flags_t(1 << 2)) // COPYFILE_XATTR
             let cls = fcntl(src, 63) // F_GETPROTECTIONCLASS
@@ -176,6 +181,15 @@ struct SafeFiles: Sendable {
                 p.withMemoryRebound(to: timespec.self, capacity: 2) { futimens(fd, $0) }
             }
         }
+        #if canImport(Darwin)
+        // It is still the same file to a person, so it keeps the day it was created.
+        if var made {
+            var what = attrlist()
+            what.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+            what.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
+            _ = fsetattrlist(fd, &what, &made, MemoryLayout<timespec>.size, 0)
+        }
+        #endif
         guard fsync(fd) == 0 else { throw fail(path) }
 
         // Last look before the swap: the file must still be what the change was made against.

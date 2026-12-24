@@ -56,6 +56,10 @@ enum ClaudeCode {
 
     static func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
 
+    /// Where SwiptermKit puts the app's own commands. Only a login has it on its PATH.
+    static let commands = "/run/host-bin"
+    /// What went wrong, in the program's own words.
+    static let log = "/tmp/fb-chat.log"
     /// The shell line that runs one chat. `fb-chat-in` and `fb-chat-out` are commands of the app.
     /// `--bare` must never be added: it ignores the plan's sign-in.
     static func command(_ s: Start) -> String {
@@ -63,7 +67,7 @@ enum ClaudeCode {
                      "--tools", "", "--strict-mcp-config", "--mcp-config", s.config, "--allowedTools", "mcp__\(server)", "--setting-sources", "",
                      "--system-prompt", s.instructions, "--model", s.model, "--effort", s.effort.rawValue,
                      s.resume ? "--resume" : "--session-id", s.session.uuidString.lowercased()]
-        return "cd /root; umask 077; fb-chat-in \(s.key) | \(words.map(quote).joined(separator: " ")) 2>/tmp/fb-chat.log | fb-chat-out \(s.key); rm -f \(s.config)"
+        return "umask 077; exec 2>\(log); cd /root; \(commands)/fb-chat-in \(s.key) | \(words.map(quote).joined(separator: " ")) | \(commands)/fb-chat-out \(s.key); rm -f \(s.config)"
     }
     static let environment = ["HOME": "/root", "USER": "root", "PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                               "LANG": "C.UTF-8", "TERM": "dumb", "DISABLE_AUTOUPDATER": "1", "USE_BUILTIN_RIPGREP": "0"]
