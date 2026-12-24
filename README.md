@@ -41,6 +41,7 @@ The Terminal tab runs Alpine Linux inside File-Bridge, so Claude Code or Codex c
 
 The agents reach your places through File-Bridge's local server, so rules, approvals and undo apply as usual. Linux cannot see your places directly: nothing of the phone is mounted into it.
 
+- `fb get` and `fb put` copy files between a place and Linux, so programs there can work on them. `fb help` explains them. A file with passwords or other private values, or one File-Bridge cannot check for them, waits for your Face ID first.
 - Linux runs a real kernel, built into the app as native code; Linux programs run under emulation. JIT is not used yet.
 - It stops when iOS suspends the app, so keep File-Bridge on screen while an agent works.
 - Linux runs on SwiptermKit, a Swift package Xcode downloads by itself. The app downloads Alpine Linux the first time Linux starts.
@@ -86,7 +87,7 @@ Sign in with ChatGPT here uses OpenAI's open-source app flow. OpenAI offers that
 
 ## Rules worth knowing
 
-- Four tools only: inspect, diff, patch, delete.
+- Nine tools: inspect, find, search, diff, patch, copy, move, mkdir, delete. All go through the same rules, approvals, log and undo.
 - Links are never followed. Blocked patterns beat allowed ones.
 - Always asks for: deletes, settings files, putting a private value back, more than 5 changed files in one run, and any change after a file tried to give the agent orders.
 - Databases can be read, not edited. Binary files can be deleted or listed, not edited.

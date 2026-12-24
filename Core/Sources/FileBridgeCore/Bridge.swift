@@ -139,7 +139,8 @@ actor Bridge {
 
     // MARK: Requests
 
-    func handle(_ r: HTTPRequest) async -> HTTPResponse {
+    /// `local` is Linux inside the app. Only it can take files as they are: over Wi-Fi they would travel in the open.
+    func handle(_ r: HTTPRequest, local: Bool = false) async -> HTTPResponse {
         if shut { return .json(429, ["error": "Too many wrong codes. Start the bridge again on the phone."]) }
         switch (r.method, r.path) {
         case ("GET", "/"):
@@ -147,6 +148,8 @@ actor Bridge {
                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; form-action 'none'",
                 "Referrer-Policy": "no-referrer"], body: Data(SetupPage.html.utf8))
         case ("POST", "/mcp"), ("DELETE", "/mcp"): break
+        case (_, "/files"), (_, "/files/list"), (_, "/files/wait"):
+            guard local else { return HTTPResponse(status: 404) }
         case (_, "/mcp"): return HTTPResponse(status: 405, headers: ["Allow": "POST, DELETE"])
         default: return HTTPResponse(status: 404)
         }
@@ -155,6 +158,7 @@ actor Bridge {
         guard let who = await allowed(r) else {
             return .json(shut ? 429 : 401, ["error": "Add this computer in File-Bridge and use its code."])
         }
+        if local, r.path.hasPrefix("/files") { return await files(r, who) }
         // A client that keeps no session still gets one memory, so it cannot shed a warning by leaving the ID out.
         let fresh = JSONValue.parse(r.body).map { j in (j.arrayValue ?? [j]).contains { $0["method"] == "initialize" } } ?? false
         let (key, session) = await open(r.headers["mcp-session-id"] ?? (fresh ? nil : who.id.uuidString), who)
@@ -168,7 +172,7 @@ actor Bridge {
         var out: [JSONValue] = [], started = false
         for m in j.arrayValue ?? [j] {
             if m["method"] == "initialize" { started = true }
-            if let a = await answer(m, who, session) { out.append(a) }
+            if let a = await answer(m, who, session, local) { out.append(a) }
         }
         let h = started ? ["Mcp-Session-Id": key] : [:]
         if out.isEmpty { return HTTPResponse(status: 202, headers: h) }
@@ -210,7 +214,7 @@ actor Bridge {
         return (key, s.id)
     }
 
-    private func answer(_ m: JSONValue, _ who: Computer, _ session: UUID) async -> JSONValue? {
+    private func answer(_ m: JSONValue, _ who: Computer, _ session: UUID, _ local: Bool) async -> JSONValue? {
         guard let method = m["method"]?.stringValue else { return nil }
         let id = m["id"], p = m["params"] ?? [:]
         guard let id else {
@@ -229,13 +233,13 @@ actor Bridge {
             await gate.record(who.name, "connect", "", "OK")
             await changed()
             return ok(["protocolVersion": .string(Self.versions.contains(asked) ? asked : Self.versions[0]), "capabilities": ["tools": [:]],
-                       "serverInfo": ["name": "file-bridge", "title": "File-Bridge", "version": "0.2"],
-                       "instructions": .string(Tools.instructions(who.mode))])
+                       "serverInfo": ["name": "file-bridge", "title": "File-Bridge", "version": "0.5"],
+                       "instructions": .string(Tools.instructions(who.mode, linux: local))])
         case "ping": return ok([:])
         case "tools/list":
             return ok(["tools": .array(Tools.all.map { t in
                 ["name": .string(t.name), "description": .string(t.about), "inputSchema": t.schema,
-                 "annotations": ["readOnlyHint": .bool(t.name == "inspect" || t.name == "diff"), "destructiveHint": .bool(t.name == "delete"), "openWorldHint": false]]
+                 "annotations": ["readOnlyHint": .bool(t.reads), "destructiveHint": .bool(t.name == "delete"), "openWorldHint": false]]
             })])
         case "tools/call":
             let r = await call(p["name"]?.stringValue ?? "", p["arguments"] ?? [:], who, session, id.text)
@@ -243,6 +247,79 @@ actor Bridge {
         default:
             return ["jsonrpc": "2.0", "id": id, "error": ["code": -32601, "message": .string("\(method) is not supported.")]]
         }
+    }
+
+    // MARK: Files to and from Linux
+
+    /// What the `fb` command in Linux talks to. Answers are plain text, or a file's bytes. 202 means
+    /// the person has to say yes first, and its text is a ticket to wait with.
+    private func files(_ r: HTTPRequest, _ who: Computer) async -> HTTPResponse {
+        func text(_ status: Int, _ s: String) -> HTTPResponse {
+            HTTPResponse(status: status, headers: ["Content-Type": "text/plain; charset=utf-8"], body: Data((s + "\n").utf8))
+        }
+        func refused(_ e: GateError) -> HTTPResponse { text(e.code == .notFound || e.code == .unknownPlace ? 404 : 403, "\(e.code.rawValue): \(e.message)") }
+        let q = r.query, (_, session) = await open(who.id.uuidString, who)
+        let family = sessions.values.filter { $0.computer == who.id }.map(\.id)
+        let place = q["place"] ?? "", path = q["path"] ?? ""
+        let ticket = q["ticket"].flatMap { UUID(uuidString: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+        switch (r.method, r.path) {
+        case ("GET", "/files/list"):
+            let o = await gate.call("inspect", place.isEmpty ? [:] : ["place": .string(place), "path": .string(path)], session: session, agent: who.name, mode: who.mode)
+            await changed()
+            switch o {
+            case .done(let t): return text(200, t)
+            case .refused(let e): return refused(e)
+            case .ask: return text(400, "BAD_ARGUMENTS: A list never needs approval.")
+            }
+        case ("GET", "/files"):
+            let o = await gate.fetch(place, path, offset: max(0, Int(q["offset"] ?? "") ?? 0), ticket: ticket, session: session, family: family, agent: who.name)
+            await changed()
+            switch o {
+            case .refused(let e): return refused(e)
+            case .ask(let p): return text(202, hold(p, who, session).uuidString)
+            case .sent(let f):
+                var h = ["Content-Type": "application/octet-stream", "X-FileBridge-Kind": f.isFolder ? "folder" : "file", "X-FileBridge-Size": "\(f.total)"]
+                if !f.note.isEmpty { h["X-FileBridge-Note"] = f.note }
+                return HTTPResponse(status: 200, headers: h, body: f.data)
+            }
+        case ("PUT", "/files"):
+            var up = Upload(name: q["name"] ?? "", files: [])
+            do {
+                if q["kind"] == "folder" {
+                    let (items, other) = try Tar.unpack(r.body, limit: 4 * Gate.maxFiles)
+                    up.isFolder = true
+                    up.leftOut = other
+                    up.files = items.compactMap { i in i.data.map { Upload.File(path: i.path, data: $0) } }
+                    up.folders = items.filter { $0.data == nil }.map(\.path)
+                } else { up.files = [.init(path: "", data: r.body)] }
+            } catch { return refused(error as? GateError ?? GateError(.badArguments, "That archive is damaged.")) }
+            let o = await gate.receive(place, path, up, ["reason": .string(q["reason"] ?? ""), "make_folders": .bool(q["make_folders"] == "1")],
+                                       session: session, family: family, agent: who.name, mode: who.mode)
+            await changed()
+            switch o {
+            case .done(let t): return text(200, t)
+            case .refused(let e): return refused(e)
+            case .ask(let p): return text(202, hold(p, who, session).uuidString)
+            }
+        case ("GET", "/files/wait"):
+            guard let id = ticket, tickets[id]?.computer == who.id else { return text(404, "PROPOSAL_EXPIRED: This is no longer waiting.") }
+            let (t, bad) = await wait(id)
+            if tickets[id]?.answer == nil, tickets[id] != nil { return text(202, id.uuidString) }
+            return text(bad ? 403 : 200, t)
+        case ("DELETE", "/files/wait"):
+            guard let id = ticket, let t = tickets[id], t.computer == who.id, t.answer == nil else { return HTTPResponse(status: 404) }
+            try? await gate.decline(id)
+            settle(id, .declined("Cancelled in Linux."))
+            tickets[id] = nil
+            await changed()
+            return HTTPResponse(status: 200)
+        default: return HTTPResponse(status: 405, headers: ["Allow": "GET, PUT, DELETE"])
+        }
+    }
+    private func hold(_ p: Proposal, _ who: Computer, _ session: UUID) -> UUID {
+        tickets[p.id] = Ticket(key: "files \(p.id)", computer: who.id, session: session, request: "")
+        return p.id
     }
 
     private func call(_ tool: String, _ args: JSONValue, _ who: Computer, _ session: UUID, _ request: String) async -> (String, Bool) {

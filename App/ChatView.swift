@@ -291,15 +291,21 @@ struct ToolRow: View {
     private var verb: String {
         switch call.name {
         case "inspect": call.input["search"] != nil ? "Searched" : "Read"
+        case "find": "Looked in"
+        case "search": "Searched"
+        case "copy": "Copied"
+        case "move": "Moved"
+        case "mkdir": "Made folder"
         case "diff": "Compared"
-        case "patch": call.input["content"] != nil ? "Created" : "Edited"
+        case "patch": call.input["content"] == nil ? "Edited" : call.input["overwrite"] == true ? "Replaced" : "Created"
         case "delete": "Deleted"
         default: call.name
         }
     }
     private var target: String {
         let t = [call.input["place"]?.stringValue, call.input["path"]?.stringValue].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "/")
-        return t.isEmpty ? "places" : t
+        let to = [call.input["to_place"]?.stringValue, call.input["to"]?.stringValue].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "/")
+        return (t.isEmpty ? "places" : t) + (to.isEmpty ? "" : " → " + to)
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -361,21 +367,35 @@ struct ProposalCard: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(proposal.kind.verb) \(proposal.path.split(separator: "/").last.map(String.init) ?? proposal.path)").font(.headline).foregroundStyle(C.ink)
+                    Text("\(proposal.kind.verb) \(proposal.path.split(separator: "/").last.map(String.init) ?? proposal.placeName)").font(.headline).foregroundStyle(C.ink)
                     Text("\(proposal.placeName)/\(proposal.path)").font(.monoSmall).foregroundStyle(C.faint).lineLimit(2)
+                    if let to = proposal.destination { Text("→ \(to)").font(.monoSmall).foregroundStyle(C.dim).lineLimit(2) }
                 }
                 Spacer()
-                Text("+\(count.added)").font(.mono).foregroundStyle(C.ok)
-                Text("−\(count.removed)").font(.mono).foregroundStyle(C.bad)
+                if !proposal.diff.isEmpty {
+                    Text("+\(count.added)").font(.mono).foregroundStyle(C.ok)
+                    Text("−\(count.removed)").font(.mono).foregroundStyle(C.bad)
+                }
             }
             if !proposal.note.isEmpty { Text("\(proposal.agent): \(proposal.note)").font(.subheadline).foregroundStyle(C.dim) }
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(proposal.reasons, id: \.self) { r in
                     Label(r.text, systemImage: r == .suspicious ? "exclamationmark.triangle.fill" : "hand.raised")
-                        .font(.caption.weight(.medium)).foregroundStyle(r == .suspicious || r == .delete ? C.bad : C.wait)
+                        .font(.caption.weight(.medium)).foregroundStyle([.suspicious, .delete, .holdsPrivate, .unhides].contains(r) ? C.bad : C.wait)
                 }
             }
-            if proposal.diff.isEmpty {
+            if !proposal.lines.isEmpty {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(proposal.lines.enumerated()), id: \.offset) { _, l in
+                            Text(l).font(.monoSmall).foregroundStyle(C.dim).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .frame(maxHeight: 160)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if proposal.diff.isEmpty, !proposal.lines.isEmpty { EmptyView() } else if proposal.diff.isEmpty {
                 Text("This file is not text, so there is no preview.").font(.footnote).foregroundStyle(C.faint)
             } else {
                 ScrollView { DiffView(lines: proposal.diff, limit: 400) }

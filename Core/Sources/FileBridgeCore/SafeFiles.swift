@@ -169,23 +169,128 @@ struct SafeFiles: Sendable {
         guard fsync(fd) == 0 else { throw fail(path) }
 
         // Last look before the swap: the file must still be what the change was made against.
-        let now = try? read(path).stamp.sha
+        let now = try? read(path, limit: .max).stamp.sha
         guard now == expecting else {
             throw GateError(.conflict, expecting == nil ? "\(path) already exists." : "\(path) changed while saving.")
         }
         guard renameat(dir, temp, dir, last) == 0 else { throw fail(path) }
         done = true
         _ = fsync(dir)
-        guard try read(path).data == data else { throw GateError(.ioFailed, "\(path) did not read back as written.") }
+        guard try read(path, limit: .max).data == data else { throw GateError(.ioFailed, "\(path) did not read back as written.") }
     }
 
     func delete(_ path: String, expecting: String) throws {
         let p = try Self.parts(path)
         guard let last = p.last else { throw GateError(.badArguments, "A file path is needed.") }
-        guard try read(path).stamp.sha == expecting else { throw GateError(.conflict, "\(path) changed since it was read.") }
+        guard try read(path, limit: .max).stamp.sha == expecting else { throw GateError(.conflict, "\(path) changed since it was read.") }
         let dir = try openFolder(p.dropLast())
         defer { close(dir) }
         guard unlinkat(dir, last, 0) == 0 else { throw fail(path) }
+    }
+
+    /// What is at a path, or nil when nothing is. Links are reported, not followed.
+    func entry(_ path: String) throws -> FileEntry? {
+        let p = try Self.parts(path)
+        guard let last = p.last else { return FileEntry(path: "", kind: .folder, size: 0, modified: Date(timeIntervalSince1970: 0)) }
+        let dir: Int32
+        do { dir = try openFolder(p.dropLast()) } catch let e as GateError where e.code == .notFound { return nil }
+        defer { close(dir) }
+        var st = stat()
+        guard fstatat(dir, last, &st, AT_SYMLINK_NOFOLLOW) == 0 else { if errno == ENOENT { return nil }; throw fail(path) }
+        let rel = p.joined(separator: "/")
+        switch st.st_mode & S_IFMT {
+        case S_IFDIR: return FileEntry(path: rel, kind: .folder, size: 0, modified: Self.date(st))
+        case S_IFREG: return FileEntry(path: rel, kind: .file, size: Int(st.st_size), modified: Self.date(st))
+        case S_IFLNK: return FileEntry(path: rel, kind: .link, size: 0, modified: Self.date(st))
+        default: throw GateError(.notFound, "\(path) is not a file or a folder.")
+        }
+    }
+
+    /// The folders above `path` that do not exist yet, outermost first.
+    func missingFolders(above path: String) throws -> [String] {
+        let p = try Self.parts(path)
+        for n in stride(from: p.count - 1, to: 0, by: -1) {
+            let at = p[0..<n].joined(separator: "/")
+            guard let e = try entry(at) else { continue }
+            guard e.kind != .link else { throw GateError(.symlink, "\(at) is a link. Links are never followed.") }
+            guard e.kind == .folder else { throw GateError(.notFound, "\(at) is a file, not a folder.") }
+            return (n + 1..<max(p.count, n + 1)).map { p[0..<$0].joined(separator: "/") }
+        }
+        return (1..<max(p.count, 1)).map { p[0..<$0].joined(separator: "/") }
+    }
+
+    /// Part of a file, for files too large to hold at once.
+    func readPart(_ path: String, offset: Int, count: Int) throws -> Data {
+        let p = try Self.parts(path)
+        guard let last = p.last else { throw GateError(.badArguments, "A file path is needed.") }
+        let dir = try openFolder(p.dropLast())
+        defer { close(dir) }
+        if isLink(dir, last) { throw GateError(.symlink, "\(path) is a link. Links are never followed.") }
+        let fd = openat(dir, last, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw fail(path) }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else { throw GateError(.notFound, "\(path) is not a file.") }
+        guard lseek(fd, off_t(offset), SEEK_SET) >= 0 else { throw fail(path) }
+        var out = Data()
+        var buf = [UInt8](repeating: 0, count: 1 << 20)
+        while out.count < count {
+            let want = min(buf.count, count - out.count)
+            let n = buf.withUnsafeMutableBytes { DarwinOrGlibc.read(fd, $0.baseAddress!, want) }
+            if n < 0 { if errno == EINTR { continue }; throw fail(path) }
+            if n == 0 { break }
+            out.append(contentsOf: buf[0..<n])
+        }
+        return out
+    }
+
+    /// Makes one folder. The one above it must exist, and nothing may be there yet.
+    func makeFolder(_ path: String) throws {
+        let p = try Self.parts(path)
+        guard let last = p.last else { throw GateError(.badArguments, "A folder path is needed.") }
+        let dir = try openFolder(p.dropLast())
+        defer { close(dir) }
+        guard mkdirat(dir, last, 0o755) == 0 else {
+            if errno == EEXIST { throw GateError(.exists, "\(path) already exists.") }
+            throw fail(path)
+        }
+    }
+
+    /// Removes a folder only if it is empty.
+    func removeFolder(_ path: String) throws {
+        let p = try Self.parts(path)
+        guard let last = p.last else { throw GateError(.badArguments, "A folder path is needed.") }
+        let dir = try openFolder(p.dropLast())
+        defer { close(dir) }
+        guard unlinkat(dir, last, AT_REMOVEDIR) == 0 else {
+            if errno == ENOTEMPTY || errno == EEXIST { throw GateError(.conflict, "\(path) is not empty.") }
+            throw fail(path)
+        }
+    }
+
+    /// Moves a file or folder inside this root in one step. With `replacing`, the file at `to` must
+    /// still have that hash. Without it, nothing may be there.
+    func rename(_ from: String, to: String, replacing: String? = nil) throws {
+        let a = try Self.parts(from), b = try Self.parts(to)
+        guard let x = a.last, let y = b.last else { throw GateError(.badArguments, "A path is needed.") }
+        let da = try openFolder(a.dropLast())
+        defer { close(da) }
+        let db = try openFolder(b.dropLast())
+        defer { close(db) }
+        if isLink(da, x) { throw GateError(.symlink, "\(from) is a link. Links are never followed.") }
+        if let replacing {
+            guard try read(to, limit: 200_000_000).stamp.sha == replacing else { throw GateError(.conflict, "\(to) changed while saving.") }
+        } else {
+            #if canImport(Darwin)
+            // RENAME_EXCL: iOS itself refuses if something appeared there a moment ago.
+            if renameatx_np(da, x, db, y, 4) == 0 { return }
+            if errno == EEXIST { throw GateError(.exists, "\(to) already exists.") }
+            guard errno == ENOTSUP || errno == EINVAL else { throw fail(from) }
+            #endif
+            guard try entry(to) == nil else { throw GateError(.exists, "\(to) already exists.") }
+        }
+        guard renameat(da, x, db, y) == 0 else { throw fail(from) }
+        _ = fsync(db)
     }
 
     /// Lists what is under a folder, breadth first, up to `limit` entries. Skips folders `skip` rejects.

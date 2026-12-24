@@ -233,6 +233,14 @@ final class BridgeListener: @unchecked Sendable {
     private let queue = DispatchQueue(label: "bridge")
     private let handle: @Sendable (HTTPRequest) async -> HTTPResponse
     private let ended: @Sendable (String) -> Void
+    private let limit: Int
+
+    /// Kept in one place while a request arrives. Passing the parser along by value would copy
+    /// everything received so far for each new piece.
+    private final class Incoming: @unchecked Sendable {
+        var parser = HTTPParser()
+        init(limit: Int) { parser.limit = limit }
+    }
 
     /// `local` listens on 127.0.0.1 only, for Linux running inside the app. Nothing else can reach it.
     init(local: Bool = false, handle: @escaping @Sendable (HTTPRequest) async -> HTTPResponse, ended: @escaping @Sendable (String) -> Void) throws {
@@ -247,12 +255,13 @@ final class BridgeListener: @unchecked Sendable {
         }
         self.handle = handle
         self.ended = ended
+        limit = local ? HTTPParser.localLimit : HTTPParser().limit
     }
     func start() {
         listener.newConnectionHandler = { [weak self] c in
             guard let self else { c.cancel(); return }
             c.start(queue: self.queue)
-            self.read(c, HTTPParser())
+            self.read(c, Incoming(limit: self.limit))
         }
         listener.stateUpdateHandler = { [ended] s in
             if case .failed(let e) = s { ended("The bridge stopped: \(e.localizedDescription)") }
@@ -261,14 +270,13 @@ final class BridgeListener: @unchecked Sendable {
     }
     func stop() { listener.stateUpdateHandler = nil; listener.cancel() }
 
-    private func read(_ c: NWConnection, _ had: HTTPParser) {
+    private func read(_ c: NWConnection, _ incoming: Incoming) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, done, error in
             guard let self else { c.cancel(); return }
-            var parser = had
             do {
-                if let d = data, let request = try parser.push(d) {
+                if let d = data, let request = try incoming.parser.push(d) {
                     Task { self.reply(c, await self.handle(request)) }
-                } else if done || error != nil { c.cancel() } else { self.read(c, parser) }
+                } else if done || error != nil { c.cancel() } else { self.read(c, incoming) }
             } catch { self.reply(c, HTTPResponse(status: (error as? HTTPParser.Bad)?.status ?? 400)) }
         }
     }

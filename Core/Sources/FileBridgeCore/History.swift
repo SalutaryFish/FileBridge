@@ -57,6 +57,23 @@ struct AuditLog: Codable, Sendable {
     }
 }
 
+/// What a copy, move, new folder or upload did, kept so that all of it can be undone together.
+struct Batch: Codable, Hashable, Sendable {
+    struct Item: Codable, Hashable, Sendable {
+        var path: String
+        /// The file that was there before. Its copy is kept.
+        var before: FileStamp?
+        var afterSHA: String
+    }
+    /// Where the result is, which may be another place than the snapshot's own.
+    var placeID: UUID
+    var placeName: String
+    var to: String
+    var items: [Item] = []
+    /// Moved inside one place, so undoing moves it back with any later edits.
+    var renamed = false
+}
+
 /// A copy of a file taken just before an agent changed it.
 struct Snapshot: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
@@ -70,9 +87,27 @@ struct Snapshot: Codable, Identifiable, Hashable, Sendable {
     var before: FileStamp?
     var afterSHA: String?
     var undone = false
+    /// Folders made along the way, outermost first. Undoing removes them again if they are empty.
+    var folders: [String]?
+    var batch: Batch?
+
+    /// Where to look for the result now.
+    var now: (place: UUID, path: String)? {
+        if undone { return kind == .edit || kind == .delete || kind == .move ? (placeID, path) : nil }
+        if let batch { return (batch.placeID, batch.to) }
+        return kind == .delete ? nil : (placeID, path)
+    }
+    var kept: [String] { [before?.sha, afterSHA].compactMap { $0 } + (batch?.items.compactMap { $0.before?.sha } ?? []) }
 }
 
 enum ChangeKind: String, Codable, Sendable {
-    case edit, create, delete
-    var verb: String { switch self { case .edit: "Edit"; case .create: "Create"; case .delete: "Delete" } }
+    case edit, create, delete, folder, copy, move, upload
+    /// Nothing changes in the place. A file is given to Linux as it is, private values included.
+    case handOver
+    var verb: String {
+        switch self {
+        case .edit: "Edit"; case .create: "Create"; case .delete: "Delete"; case .folder: "Make folder"
+        case .copy: "Copy"; case .move: "Move"; case .upload: "Save"; case .handOver: "Hand over"
+        }
+    }
 }

@@ -18,6 +18,7 @@ enum Mode: String, Codable, Sendable, CaseIterable {
 
 enum AskReason: String, Codable, Hashable, Sendable {
     case placeRule, manual, newFile, delete, preferences, privateValue, suspicious, manyFiles
+    case moves, overwrite, otherPlace, unhides, holdsPrivate, unchecked
     var text: String {
         switch self {
         case .placeRule: "This place always asks"
@@ -28,6 +29,12 @@ enum AskReason: String, Codable, Hashable, Sendable {
         case .privateValue: "The edit writes a private value back"
         case .suspicious: "A file read earlier contained text posing as instructions"
         case .manyFiles: "More than 5 files changed in this run"
+        case .moves: "This moves or renames something"
+        case .overwrite: "This replaces a whole file. A copy is kept"
+        case .otherPlace: "This goes to another place"
+        case .unhides: "This edit would stop a private value from being hidden"
+        case .holdsPrivate: "Linux would get passwords or other private values unhidden"
+        case .unchecked: "File-Bridge cannot check this kind of file for private values"
         }
     }
 }
@@ -46,9 +53,36 @@ struct Proposal: Identifiable, Hashable, Sendable {
     let note: String
     let reasons: [AskReason]
     let created: Date
-    fileprivate let before: Data?
-    fileprivate let beforeSHA: String?
-    fileprivate let after: Data?
+    let before: Data?
+    let beforeSHA: String?
+    let after: Data?
+    /// For a copy, move, new folder or upload: what it will do, and what is needed to work that out again.
+    var plan: Plan? = nil
+    var args: JSONValue = [:]
+    var upload: Upload? = nil
+    var asked = ""
+    /// For a hand-over: the files as they were, and why each one needs a yes.
+    var handing: [FileEntry] = []
+    var details: [String] = []
+    /// Folders to make first, for a new file.
+    var folders: [String] = []
+
+    /// What the approval card lists when there is more to say than a diff.
+    var lines: [String] { plan?.lines ?? details }
+    /// Where it goes, when that is somewhere else.
+    var destination: String? {
+        guard let plan, kind == .copy || kind == .move else { return nil }
+        return "\(plan.toName)/\(plan.to)"
+    }
+    /// Asked with Face ID.
+    var question: String {
+        switch kind {
+        case .handOver: "Give Linux \(path.isEmpty ? "everything" : path) from \(placeName), private values included"
+        default: "\(kind.verb) \(path) in \(placeName)" + (destination.map { " to \($0)" } ?? "")
+        }
+    }
+    static func == (a: Proposal, b: Proposal) -> Bool { a.id == b.id }
+    func hash(into h: inout Hasher) { h.combine(id) }
 }
 
 enum Outcome: Sendable {
@@ -80,14 +114,15 @@ struct GateState: Codable, Sendable {
 
 /// The only way to a file. Every request, from the chat or anywhere else, passes through `call`.
 actor Gate {
-    private(set) var state: GateState
+    var state: GateState
     private var pending: [UUID: Proposal] = [:]
+    var grants: [UUID: Grant] = [:]
     private let store: URL
     private let opener: PlaceOpening
     private let presence: Presence
-    private let maxText = 60_000
+    let maxText = 60_000
     /// File-Bridge's own data. No place can reach it, or an agent could rewrite its own rules.
-    private let own: String
+    let own: String
 
     init(store: URL, own: URL? = nil, opener: PlaceOpening, presence: Presence) throws {
         self.store = store
@@ -114,6 +149,18 @@ actor Gate {
     }
     private func copyURL(_ sha: String) -> URL { store.appendingPathComponent("copies/\(sha)") }
 
+    // What the other files of the gate need: copies of files, the record of changes, and the log.
+    func keep(_ d: Data, _ sha: String) throws { try Self.write(d, to: copyURL(sha)) }
+    func kept(_ sha: String) throws -> Data { try Data(contentsOf: copyURL(sha)) }
+    /// Saved before anything is touched, so a crash halfway still leaves something to undo.
+    func record(_ s: Snapshot) throws { state.snapshots.append(s); try save() }
+    func unrecord(_ id: UUID) { state.snapshots.removeAll { $0.id == id }; try? save() }
+    func wait(_ p: Proposal) { pending[p.id] = p }
+    func log(_ session: UUID, _ agent: String, _ action: String, _ place: String, _ path: String, _ result: String) throws {
+        state.log.add(session: session, agent: agent, action: action, place: place, path: path, result: result)
+        try save()
+    }
+
     // MARK: Owner's controls
 
     var proposals: [Proposal] { pending.values.sorted { $0.created < $1.created } }
@@ -124,7 +171,7 @@ actor Gate {
             throw GateError(.notConfirmed, "Not confirmed. Agents are still paused.")
         }
         state.paused = on
-        if on { pending = [:] }
+        if on { pending = [:]; grants = [:] }
         state.log.add(session: nil, agent: "You", action: on ? "pause" : "resume", place: "", path: "", result: "OK")
         try save()
     }
@@ -205,14 +252,13 @@ actor Gate {
         var path = ""
         do {
             guard !state.paused else { throw GateError(.paused, "The person has paused file access. Wait until they resume it.") }
-            guard ["inspect", "diff", "patch", "delete"].contains(tool) else { throw GateError(.unknownTool, "There is no tool called \(tool).") }
+            guard let spec = Tools.all.first(where: { $0.name == tool }) else { throw GateError(.unknownTool, "There is no tool called \(tool).") }
+            try spec.check(args)
             guard let name = args["place"]?.stringValue, !name.isEmpty else {
                 if tool == "inspect" { return finish(.done(describePlaces()), session, agent, tool, nil, "") }
                 throw GateError(.badArguments, "`place` is needed.")
             }
-            guard let found = state.places.first(where: { $0.name.lowercased() == name.lowercased() }), found.permission != .off else {
-                throw GateError(.unknownPlace, "There is no open place called \(name). Call inspect with no place to see the list.")
-            }
+            let found = try openPlace(name)
             place = found
             path = args["path"]?.stringValue ?? ""
             path = try SafeFiles.normal(path)
@@ -223,7 +269,16 @@ actor Gate {
             defer { root.close() }
             let out: Outcome
             switch tool {
-            case "inspect": out = .done(try inspect(files, found, path, args, session))
+            case "inspect":
+                // Its own tool now. Agents that connected before still ask this way.
+                if let text = args["search"]?.stringValue, !text.isEmpty {
+                    out = .done(try search(files, found, path, ["pattern": .string(text), "offset": args["offset"] ?? 0], session))
+                } else { out = .done(try inspect(files, found, path, args, session)) }
+            case "find": out = .done(try find(files, found, path, args, session))
+            case "search": out = .done(try search(files, found, path, args, session))
+            case "copy", "move", "mkdir":
+                let kind: ChangeKind = tool == "copy" ? .copy : tool == "move" ? .move : .folder
+                out = try change(kind, found, path, args, session: session, agent: agent, mode: mode)
             case "diff":
                 let p = try propose(files, found, path, args, session, agent, mode, deleting: false)
                 out = .done("Nothing was saved. This is what would change:\n" + Diff.plain(p.diff))
@@ -239,6 +294,7 @@ actor Gate {
                     out = .ask(p)
                 }
             }
+            if tool == "copy" || tool == "move" { path += " → " + (args["to_place"]?.stringValue.map { $0 + "/" } ?? "") + (args["to"]?.stringValue ?? "") }
             return finish(out, session, agent, tool, found, path)
         } catch let e as GateError {
             return finish(.refused(e), session, agent, tool, place, path)
@@ -247,7 +303,7 @@ actor Gate {
         }
     }
 
-    private func finish(_ o: Outcome, _ session: UUID, _ agent: String, _ tool: String, _ place: Place?, _ path: String) -> Outcome {
+    func finish(_ o: Outcome, _ session: UUID, _ agent: String, _ tool: String, _ place: Place?, _ path: String) -> Outcome {
         let result = switch o {
         case .done: "OK"
         case .ask: "ASKED"
@@ -272,11 +328,11 @@ actor Gate {
         }.joined(separator: "\n")
     }
 
-    private func isOwn(_ full: String) -> Bool {
+    func isOwn(_ full: String) -> Bool {
         let f = full.lowercased()
         return f == own || f.hasPrefix(own + "/")
     }
-    private func openFiles(_ place: Place, _ path: String) throws -> (SafeFiles, OpenRoot) {
+    func openFiles(_ place: Place, _ path: String) throws -> (SafeFiles, OpenRoot) {
         let root = try opener.open(place.source)
         do {
             let files = try SafeFiles(root: root.path)
@@ -287,59 +343,41 @@ actor Gate {
         } catch { root.close(); throw error }
     }
 
-    private func readText(_ files: SafeFiles, _ path: String, _ session: UUID) throws -> (raw: Data, stamp: FileStamp, format: FileFormat, text: String, masked: String) {
+    func readText(_ files: SafeFiles, _ path: String, _ session: UUID) throws -> (raw: Data, stamp: FileStamp, format: FileFormat, text: String, masked: String) {
         let (raw, stamp) = try files.read(path)
         let format = FileFormat.detect(raw)
         let text = try Codec.text(raw, format)
         let masked = state.guards[session, default: .init()].masker.mask(text, file: files.root + "/" + path).text
         return (raw, stamp, format, text, masked)
     }
-    private func note(_ session: UUID, _ place: Place, _ path: String, _ text: String) -> Bool {
+    func note(_ session: UUID, _ place: Place, _ path: String, _ text: String) -> Bool {
         guard let line = Injection.find(text) else { return false }
         state.guards[session, default: .init()].suspicious = "\(place.name)/\(path): \(line)"
         return true
     }
 
     private func inspect(_ files: SafeFiles, _ place: Place, _ path: String, _ args: JSONValue, _ session: UUID) throws -> String {
-        let offset = max(0, args["offset"]?.intValue ?? 0)
-        let skip: (String) -> Bool = { place.isDenied($0) || self.isOwn(files.root + "/" + $0) }
-        let visible: (FileEntry) -> Bool = { $0.kind == .folder || ($0.kind == .file && place.isAllowed($0.path)) }
-
-        if let needle = args["search"]?.stringValue, !needle.isEmpty, try files.isFolder(path) {
-            let found = try files.list(path, depth: 8, limit: 2000, skip: skip)
-            var hits: [String] = []
-            var bad = false
-            for e in found.entries where e.kind == .file && place.isAllowed(e.path) && e.size < 1_000_000 {
-                if e.path.localizedCaseInsensitiveContains(needle) { hits.append("\(e.path) (name)") }
-                guard let f = try? readText(files, e.path, session) else { continue }
-                for (n, line) in Diff.lines(f.masked).enumerated() where line.localizedCaseInsensitiveContains(needle) {
-                    hits.append("\(e.path):\(n + 1): \(line.prefix(240))")
-                    if hits.count >= 100 { break }
-                }
-                if hits.contains(where: { $0.hasPrefix(e.path) }), note(session, place, e.path, f.text) { bad = true }
-                if hits.count >= 100 { break }
-            }
-            if hits.isEmpty { return "Nothing matches \"\(needle)\"." }
-            return Injection.wrap(hits.joined(separator: "\n"), path: "search results", suspicious: bad)
-        }
+        let a = Args(args)
+        let offset = try a.int("offset", 0...1_000_000_000) ?? 0, limit = try a.int("limit", 1...100_000)
 
         if try files.isFolder(path) {
-            let found = try files.list(path, depth: 2, skip: skip)
-            let lines = found.entries.filter(visible).map { e in
-                e.kind == .folder ? e.path + "/" : "\(e.path)  \(e.size) bytes  \(Self.stamp.string(from: e.modified))"
-            }
-            let names = lines.joined(separator: "\n")
-            let bad = note(session, place, path, names)
-            return lines.isEmpty ? "This folder is empty, or its files are not allowed."
-                : Injection.wrap(names + (found.more ? "\nMore files are not shown. Inspect a subfolder." : ""),
-                                 path: path.isEmpty ? place.name : path, suspicious: bad)
+            let found = try files.list(path, depth: try a.int("depth", 1...8) ?? 2, limit: 20_000, skip: hidden(files, place))
+            let all = found.entries.filter { $0.kind == .folder || ($0.kind == .file && place.isAllowed($0.path)) }
+            guard !all.isEmpty else { return "This folder is empty, or its files are not allowed." }
+            let page = all.dropFirst(offset).prefix(min(limit ?? 300, 2_000))
+            guard !page.isEmpty else { return "(there are \(all.count) items, so there is nothing from offset \(offset) on)" }
+            var names = page.map(Self.line).joined(separator: "\n")
+            let bad = note(session, place, path, names), end = offset + page.count
+            if end < all.count { names += "\n(\(offset + 1) to \(end) of \(all.count); pass offset \(end) for more, or use find)" }
+            else if found.more { names += "\n(More is not shown. Inspect a subfolder.)" }
+            return Injection.wrap(names, path: path.isEmpty ? place.name : path, suspicious: bad)
         }
 
         guard place.isAllowed(path) else { throw GateError(.notAllowed, "\(path) is not in the allowed list for \(place.name).") }
         let (raw, _) = try files.read(path, limit: 200_000_000)
         if FileFormat.detect(raw) == .sqlite {
             let wal = try? files.read(path + "-wal", limit: 200_000_000).data
-            let text = try Database.describe(main: raw, wal: wal, table: args["table"]?.stringValue, offset: offset)
+            let text = try Database.describe(main: raw, wal: wal, table: args["table"]?.stringValue, offset: offset, rows: min(limit ?? 20, 500))
             let bad = note(session, place, path, text)
             let masked = state.guards[session, default: .init()].masker.mask(text, file: files.root + "/" + path).text
             return Injection.wrap(masked, path: path, suspicious: bad)
@@ -347,9 +385,15 @@ actor Gate {
         let f = try readText(files, path, session)
         let bad = note(session, place, path, f.text)
         let all = Diff.lines(f.masked)
-        var part: [String] = [], size = 0, at = min(offset, all.count)
+        var start = offset
+        if let tail = try a.int("tail", 1...100_000) {
+            guard offset == 0 else { throw GateError(.badArguments, "Pass `tail` or `offset`, not both.") }
+            // The line break that ends a file is not a line of its own.
+            start = max(0, all.count - tail - (all.last == "" ? 1 : 0))
+        }
+        var part: [String] = [], size = 0, at = min(start, all.count)
         let from = at
-        while at < all.count, part.isEmpty || size + all[at].count < maxText {
+        while at < all.count, part.count < limit ?? .max, part.isEmpty || size + all[at].count < maxText {
             part.append(String(all[at].prefix(maxText)))
             size += all[at].count + 1
             at += 1
@@ -364,7 +408,7 @@ actor Gate {
         }
         return Injection.wrap(text, path: path, suspicious: bad)
     }
-    private static let stamp: DateFormatter = {
+    static let stamp: DateFormatter = {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH:mm"
@@ -381,22 +425,21 @@ actor Gate {
         if place.requireApproval { reasons.append(.placeRule) } else if mode == .manual { reasons.append(.manual) }
 
         var kind = ChangeKind.edit, format = FileFormat.text, diff: [DiffLine] = []
-        var before: Data?, sha: String?, after: Data?
+        var before: Data?, sha: String?, after: Data?, folders: [String] = []
 
         if deleting {
             let (raw, stamp) = try files.read(path, limit: 200_000_000)
             (before, sha, kind, format) = (raw, stamp.sha, .delete, FileFormat.detect(raw))
             if format != .sqlite, format != .binary, raw.count < 200_000 { diff = Diff.make(try readText(files, path, session).masked, "") }
             reasons.append(.delete)
-        } else if let content = args["content"]?.stringValue {
-            do {
-                _ = try files.read(path)
-                throw GateError(.editMismatch, "\(path) already exists. Use `edits` to change it.")
-            } catch let e as GateError where e.code == .notFound {}
+        } else if let content = args["content"]?.stringValue, try files.entry(path) == nil {
+            try Args.checkName(path)
+            folders = try foldersToMake(files, place, above: path, Args(args).flag("make_folders"))
             let text = try guardState.masker.unmask(content, file: fileKey)
             (after, kind) = (Data(text.utf8), .create)
             diff = Diff.make("", content)
             if mode != .auto { reasons.append(.newFile) }
+            if !Masker.labelsIn(content).isEmpty { reasons.append(.privateValue) }
         } else {
             let f = try readText(files, path, session)
             (before, sha, format) = (f.raw, f.stamp.sha, f.format)
@@ -404,20 +447,29 @@ actor Gate {
             if !Masker.labelsIn(f.text).isEmpty {
                 throw GateError(.editMismatch, "This file already contains text that looks like a private-value label, so it cannot be edited safely.")
             }
-            guard let edits = args["edits"]?.arrayValue, !edits.isEmpty else { throw GateError(.badArguments, "Pass `edits`, or `content` for a new file.") }
             var text = f.masked, restores = false
+            let whole = args["content"]?.stringValue
+            if let whole {
+                guard try Args(args).flag("overwrite") else {
+                    throw GateError(.exists, "\(path) already exists. Use `edits` to change parts of it, or pass overwrite to replace all of it.")
+                }
+                (text, restores) = (whole, !Masker.labelsIn(whole).isEmpty)
+            }
+            let edits = args["edits"]?.arrayValue ?? []
+            guard !edits.isEmpty || whole != nil else { throw GateError(.badArguments, "Pass `edits`, or `content` for a new file.") }
+            guard edits.isEmpty || whole == nil else { throw GateError(.badArguments, "Pass `edits` or `content`, not both.") }
             for (n, e) in edits.enumerated() {
                 guard let old = e["old"]?.stringValue, let new = e["new"]?.stringValue, !old.isEmpty else {
                     throw GateError(.badArguments, "Edit \(n + 1) needs `old` and `new` text.")
                 }
-                let found = text.ranges(of: old)
-                guard found.count == 1 else {
+                let found = text.ranges(of: old), all = try Args(e).flag("all")
+                guard found.count == 1 || (all && !found.isEmpty) else {
                     throw GateError(.editMismatch, found.isEmpty
                         ? "Edit \(n + 1): that text is not in \(path). Read the file again and copy it exactly."
-                        : "Edit \(n + 1): that text appears \(found.count) times. Include more of the lines around it.")
+                        : "Edit \(n + 1): that text appears \(found.count) times. Include more of the lines around it, or pass all to change every one.")
                 }
                 if !Masker.labelsIn(new).isEmpty { restores = true }
-                text.replaceSubrange(found[0], with: new)
+                if all { text = text.replacingOccurrences(of: old, with: new) } else { text.replaceSubrange(found[0], with: new) }
             }
             guard text != f.masked else { throw GateError(.editMismatch, "These edits change nothing.") }
             let masker = state.guards[session]?.masker ?? guardState.masker
@@ -426,12 +478,16 @@ actor Gate {
             diff = Diff.make(f.masked, text)
             if f.format.isPlist { reasons.append(.preferences) }
             if restores { reasons.append(.privateValue) }
+            // A value is hidden because of the words around it. Changing those must not bring it out.
+            var again = masker
+            let hidden = Set(Masker.labelsIn(again.mask(full, file: fileKey).text))
+            if !Set(Masker.labelsIn(text)).isSubset(of: hidden) { reasons.append(.unhides) }
         }
         if guardState.suspicious != nil { reasons.append(.suspicious) }
         if guardState.changed.count >= 5, !guardState.changed.contains(fileKey) { reasons.append(.manyFiles) }
         return Proposal(id: UUID(), session: session, agent: agent, placeID: place.id, placeName: place.name, path: path,
                         kind: kind, format: format, diff: diff, note: String((args["reason"]?.stringValue ?? "").prefix(300)),
-                        reasons: reasons, created: Date(), before: before, beforeSHA: sha, after: after)
+                        reasons: reasons, created: Date(), before: before, beforeSHA: sha, after: after, folders: folders)
     }
 
     // MARK: Approval
@@ -439,7 +495,7 @@ actor Gate {
     /// Asks for Face ID, then saves. Works once per proposal. If Face ID is cancelled, the proposal stays open.
     func approve(_ id: UUID) async throws -> String {
         guard let p = pending[id] else { throw GateError(.expired, "This change is no longer waiting.") }
-        guard await presence.confirm("\(p.kind.verb) \(p.path) in \(p.placeName)") else {
+        guard await presence.confirm(p.question) else {
             throw GateError(.notConfirmed, "Not confirmed. Nothing was saved.")
         }
         // The await above let other work run, so look again before using it up.
@@ -463,6 +519,11 @@ actor Gate {
 
     /// Copy first, then change, then check. Rules are read again here in case they changed while waiting.
     private func commit(_ p: Proposal) throws -> String {
+        if p.plan != nil { return try carryOut(p) }
+        if p.kind == .handOver {
+            grants[p.id] = Grant(session: p.session, place: p.placeID, path: p.path, entries: p.handing, until: Date().addingTimeInterval(900))
+            return "Approved."
+        }
         guard let place = state.places.first(where: { $0.id == p.placeID }), place.permission == .readWrite,
               !place.isDenied(p.path), place.isAllowed(p.path), p.kind != .delete || place.allowDelete else {
             throw GateError(.expired, "The rules changed while this was waiting.")
@@ -493,12 +554,20 @@ actor Gate {
             try Self.write(after, to: copyURL(Hash.hex(after)))
             snap.afterSHA = Hash.hex(after)
         }
+        if p.kind == .create {
+            guard try files.missingFolders(above: p.path) == p.folders else { throw GateError(.conflict, "The folders above \(p.path) changed. Try again.") }
+            snap.folders = p.folders.isEmpty ? nil : p.folders
+        }
         state.snapshots.append(snap)
         try save()
         do {
             if p.kind == .delete { try files.delete(p.path, expecting: now!.stamp.sha) }
-            else { try files.write(p.path, after!, expecting: now?.stamp.sha) }
+            else {
+                for f in p.folders { try files.makeFolder(f) }
+                try files.write(p.path, after!, expecting: now?.stamp.sha)
+            }
         } catch {
+            for f in p.folders.reversed() { try? files.removeFolder(f) }
             state.snapshots.removeAll { $0.id == snap.id }
             try? save()
             throw error
@@ -509,7 +578,7 @@ actor Gate {
         switch p.kind {
         case .delete: return "Deleted \(p.path). A copy is kept so it can be undone."
         case .create: return "Created \(p.path)."
-        case .edit: return "Saved \(p.path): \(n.added) lines added, \(n.removed) removed." + (merged ? " Newer changes in the file were kept." : "")
+        default: return "Saved \(p.path): \(n.added) lines added, \(n.removed) removed." + (merged ? " Newer changes in the file were kept." : "")
         }
     }
 
@@ -519,6 +588,13 @@ actor Gate {
             throw GateError(.notFound, "This change was already undone.")
         }
         let s = state.snapshots[i]
+        if let b = s.batch {
+            let message = try undoBatch(s, b)
+            state.snapshots[i].undone = true
+            state.log.add(session: s.session, agent: "You", action: "undo", place: s.placeName, path: s.path, result: "OK")
+            try save()
+            return message
+        }
         guard let place = state.places.first(where: { $0.id == s.placeID }) else {
             throw GateError(.unknownPlace, "\(s.placeName) was removed. Add it again to undo changes there.")
         }
@@ -531,6 +607,7 @@ actor Gate {
             guard let current else { break }
             guard current.stamp.sha == s.afterSHA else { throw GateError(.conflict, "\(s.path) was edited since. Delete it yourself if you do not need it.") }
             try files.delete(s.path, expecting: current.stamp.sha)
+            for f in (s.folders ?? []).reversed() { try? files.removeFolder(f) }
             message = "\(s.path) was removed."
         case .delete:
             guard current == nil else { throw GateError(.conflict, "There is a new file at \(s.path).") }
@@ -550,6 +627,7 @@ actor Gate {
                 try files.write(s.path, Data(m.utf8), expecting: current.stamp.sha)
                 message = "Undone. Later edits in \(s.path) were kept."
             }
+        case .folder, .copy, .move, .upload, .handOver: break   // These have a batch, handled above.
         }
         state.snapshots[i].undone = true
         state.log.add(session: s.session, agent: "You", action: "undo", place: s.placeName, path: s.path, result: "OK")
@@ -557,10 +635,10 @@ actor Gate {
         return message
     }
 
-    private func prune(keep: Int = 300) {
+    func prune(keep: Int = 300) {
         guard state.snapshots.count > keep else { return }
         state.snapshots.removeFirst(state.snapshots.count - keep)
-        let used = Set(state.snapshots.flatMap { [$0.before?.sha, $0.afterSHA].compactMap { $0 } })
+        let used = Set(state.snapshots.flatMap(\.kept))
         let dir = store.appendingPathComponent("copies")
         for n in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] where !used.contains(n) {
             try? FileManager.default.removeItem(at: dir.appendingPathComponent(n))

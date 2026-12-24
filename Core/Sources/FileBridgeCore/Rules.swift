@@ -89,8 +89,15 @@ struct Place: Codable, Identifiable, Hashable, Sendable {
             || old.denied.contains { !denied.contains($0) }
             || source != old.source
     }
-    /// Deny wins, and ignores case so `.ENV` cannot slip past `.env`.
-    func isDenied(_ path: String) -> Bool { denied.contains { Glob.matches($0, path, ignoringCase: true) } }
+    /// Deny wins, and ignores case so `.ENV` cannot slip past `.env`. Blocking a folder blocks all it holds.
+    func isDenied(_ path: String) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true)
+        guard !parts.isEmpty else { return false }
+        return (1...parts.count).contains { n in
+            let p = parts[0..<n].joined(separator: "/")
+            return denied.contains { Glob.matches($0, p, ignoringCase: true) }
+        }
+    }
     func isAllowed(_ path: String) -> Bool { allowed.contains { Glob.matches($0, path) } }
 }
 
@@ -109,6 +116,7 @@ struct GateError: Error, Codable, Hashable, Sendable {
         case deleteOff = "DELETE_OFF"
         case planMode = "PLAN_MODE"
         case notFound = "NOT_FOUND"
+        case exists = "ALREADY_EXISTS"
         case tooLarge = "TOO_LARGE"
         case editMismatch = "EDIT_MISMATCH"
         case schema = "PLIST_SCHEMA_MISMATCH"

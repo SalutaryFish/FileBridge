@@ -29,7 +29,7 @@ final class BridgeTests: XCTestCase {
         eq(j["id"], "a"); eq(j["result"]?["protocolVersion"], "2025-06-18"); eq(r.headers["Mcp-Session-Id"], "s1")
         eq(await post(["jsonrpc": "2.0", "method": "notifications/initialized"]).status, 202)
         let l = JSONValue.parse(await post(["jsonrpc": "2.0", "id": 2, "method": "tools/list"]).body)
-        eq(l?["result"]?["tools"]?.arrayValue?.count, 4)
+        eq(l?["result"]?["tools"]?.arrayValue?.compactMap { $0["name"]?.stringValue }, ["inspect", "find", "search", "diff", "patch", "copy", "move", "mkdir", "delete"])
         eq(await bridge.computers[0].client, "claude-code")
         eq(JSONValue.parse(await post(["jsonrpc": "2.0", "id": 3, "method": "resources/list"]).body)?["error"]?["code"], -32601)
     }

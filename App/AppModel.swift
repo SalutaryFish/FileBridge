@@ -337,7 +337,11 @@ final class AppModel {
         save(i)
     }
     static func doing(_ tool: String) -> String {
-        switch tool { case "inspect": "Reading"; case "diff": "Comparing"; case "patch": "Preparing a change"; case "delete": "Asking to delete"; default: "Working" }
+        switch tool {
+        case "inspect": "Reading"; case "find": "Looking for files"; case "search": "Searching"; case "diff": "Comparing"
+        case "patch": "Preparing a change"; case "copy": "Copying"; case "move": "Moving"; case "mkdir": "Making a folder"
+        case "delete": "Asking to delete"; default: "Working"
+        }
     }
     func stop(_ id: UUID) {
         tasks[id]?.cancel()
@@ -474,7 +478,7 @@ final class AppModel {
     private func startLocal() {
         guard localListener == nil, let bridge else { return }
         do {
-            let l = try BridgeListener(local: true, handle: { await bridge.handle($0) }, ended: { why in
+            let l = try BridgeListener(local: true, handle: { await bridge.handle($0, local: true) }, ended: { why in
                 Task { @MainActor [weak self] in self?.localListener = nil; self?.notice = why }
             })
             l.start()

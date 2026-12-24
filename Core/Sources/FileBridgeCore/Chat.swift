@@ -81,35 +81,87 @@ struct ChatSession: Codable, Identifiable, Hashable, Sendable {
 }
 
 enum Tools {
-    struct Spec: Sendable { var name: String; var about: String; var schema: JSONValue }
+    struct Spec: Sendable {
+        var name: String
+        var about: String
+        var schema: JSONValue
+        /// Nothing is ever changed by it.
+        var reads = false
+
+        /// A misspelt argument is refused, not ignored, or the agent would think it had worked.
+        func check(_ args: JSONValue) throws {
+            let known = schema["properties"]?.objectValue ?? [:]
+            for k in (args.objectValue ?? [:]).keys.sorted() where known[k] == nil && !(name == "inspect" && k == "search") {
+                throw GateError(.badArguments, "\(name) has no argument called \(k.prefix(40)). It takes: \(known.keys.sorted().joined(separator: ", ")).")
+            }
+        }
+    }
     private static func s(_ d: String) -> JSONValue { ["type": "string", "description": .string(d)] }
+    private static func n(_ d: String) -> JSONValue { ["type": "integer", "description": .string(d)] }
+    private static func b(_ d: String) -> JSONValue { ["type": "boolean", "description": .string(d)] }
+    private static func one(_ of: [String], _ d: String) -> JSONValue { ["type": "string", "enum": .array(of.map { .string($0) }), "description": .string(d)] }
+    private static func many(_ d: String) -> JSONValue { ["type": "array", "items": ["type": "string"], "description": .string(d)] }
+    private static func tool(_ name: String, _ about: String, reads: Bool = false, need: [JSONValue], _ p: JSONValue) -> Spec {
+        var schema: JSONValue = ["type": "object", "properties": p]
+        if !need.isEmpty { schema["required"] = .array(need) }
+        return Spec(name: name, about: about, schema: schema, reads: reads)
+    }
+    private static let place = s("Name of the place"), why = s("One short sentence the person will see")
+    private static let makeFolders = b("Make folders in the path that do not exist yet")
+    private static let globs = "`*.txt` looks at the name, `drafts/**/*.txt` at the whole path, and a word without * at any part of the name."
     private static let edits: JSONValue = [
-        "type": "array", "description": "Changes to make. Each `old` must appear exactly once in the file.",
-        "items": ["type": "object", "properties": ["old": s("Exact text to replace"), "new": s("Text to put in its place")], "required": ["old", "new"]],
+        "type": "array", "description": "Changes to make, in order. Each `old` must appear exactly once in the file, unless `all` is true.",
+        "items": ["type": "object", "properties": ["old": s("Exact text to replace"), "new": s("Text to put in its place"),
+                                                  "all": b("Replace every place where `old` appears")], "required": ["old", "new"]],
     ]
     static let all: [Spec] = [
-        Spec(name: "inspect", about: "List the open places, list a folder, read a file, or search a folder. With no place it lists places. Property lists come back as XML. Databases come back as a list of tables, or as rows when `table` is set.",
-             schema: ["type": "object", "properties": [
-                "place": s("Name of the place"), "path": s("Path inside the place. Leave out for its top folder."),
-                "search": s("Text to look for in file names and contents under a folder"),
-                "table": s("Table to read from a database"),
-                "offset": ["type": "integer", "description": "First line or row to return, from 0"]]]),
-        Spec(name: "diff", about: "Show what a change would look like without saving anything.",
-             schema: ["type": "object", "properties": ["place": s("Name of the place"), "path": s("File path"), "edits": edits,
-                      "content": s("Full text, for a file that does not exist yet")], "required": ["place", "path"]]),
-        Spec(name: "patch", about: "Change a file with `edits`, or create one with `content`. The person may be asked to approve it.",
-             schema: ["type": "object", "properties": ["place": s("Name of the place"), "path": s("File path"), "edits": edits,
-                      "content": s("Full text, for a file that does not exist yet"), "reason": s("One short sentence the person will see")],
-                      "required": ["place", "path", "reason"]]),
-        Spec(name: "delete", about: "Delete one file. The person is always asked first.",
-             schema: ["type": "object", "properties": ["place": s("Name of the place"), "path": s("File path"), "reason": s("One short sentence the person will see")],
-                      "required": ["place", "path", "reason"]]),
+        tool("inspect", "List the open places, list a folder, or read a file. With no place it lists places. Property lists come back as XML. Databases come back as a list of tables, or as rows when `table` is set.", reads: true, need: [], [
+            "place": place, "path": s("Path inside the place. Leave out for its top folder."),
+            "offset": n("First line, row or item to return, from 0"), "limit": n("How many lines, rows or items to return"),
+            "tail": n("Return only the last lines of a file, this many"),
+            "depth": n("How many levels of folders to list, 1 to 8. The default is 2."),
+            "table": s("Table to read from a database")]),
+        tool("find", "Find files and folders by name, kind, size or date, at any depth.", reads: true, need: ["place"], [
+            "place": place, "path": s("Folder to look in. Leave out for the whole place."),
+            "name": many("Patterns, any of which may match. " + globs), "kind": one(["any", "file", "folder"], "What to find"),
+            "min_size": s("Smallest size, like 10KB or 5MB"), "max_size": s("Largest size"),
+            "newer_than": s("Changed since: a day like 2026-12-01, or how long ago, like 12h, 7d or 2w"), "older_than": s("Not changed since, in the same form"),
+            "sort": one(["name", "newest", "oldest", "largest", "smallest"], "Order of the results"),
+            "depth": n("How many levels of folders to look through"), "limit": n("How many results to return, up to 1000"), "offset": n("Results to skip")]),
+        tool("search", "Search for text inside files, line by line. Works on one file or everything under a folder.", reads: true, need: ["place", "pattern"], [
+            "place": place, "path": s("File or folder to search. Leave out for the whole place."), "pattern": s("Text to look for"),
+            "regex": b("Treat `pattern` as a regular expression"), "case_sensitive": b("Tell capitals and small letters apart"), "word": b("Match whole words only"),
+            "include": many("Only search files that match one of these. " + globs), "exclude": many("Skip files that match one of these"),
+            "context": n("Lines to show before and after each match, up to 20"),
+            "output": one(["lines", "files"], "`files` lists only the files, with a count"),
+            "limit": n("How many matches to return, up to 1000. The default is 100."), "offset": n("Matches to skip")]),
+        tool("diff", "Show what a patch would look like without saving anything. Takes the same arguments as patch.", reads: true, need: ["place", "path"], [
+            "place": place, "path": s("File path"), "edits": edits, "content": s("Full text of the file"),
+            "overwrite": b("Let `content` replace a file that exists"), "make_folders": makeFolders, "reason": why]),
+        tool("patch", "Change a file with `edits`, or write a whole one with `content`. The person may be asked to approve it.", need: ["place", "path", "reason"], [
+            "place": place, "path": s("File path"), "edits": edits, "content": s("Full text, for a new file, or with `overwrite` to replace one"),
+            "overwrite": b("Let `content` replace a file that exists. Prefer `edits` for small changes."), "make_folders": makeFolders, "reason": why]),
+        tool("copy", "Copy a file or a folder with all it holds. The person may be asked to approve it.", need: ["place", "path", "to", "reason"], [
+            "place": place, "path": s("File or folder to copy"), "to": s("New path. If it is a folder that exists, the copy goes inside it."),
+            "to_place": s("Name of another place to copy into"), "overwrite": b("Replace a file that exists. Folders are never replaced."),
+            "make_folders": makeFolders, "reason": why]),
+        tool("move", "Move or rename a file or folder. The person may be asked to approve it.", need: ["place", "path", "to", "reason"], [
+            "place": place, "path": s("File or folder to move"), "to": s("New path. If it is a folder that exists, it goes inside it."),
+            "to_place": s("Name of another place to move a file into"), "overwrite": b("Replace a file that exists. Folders are never replaced."),
+            "make_folders": makeFolders, "reason": why]),
+        tool("mkdir", "Make a folder, and any above it that do not exist yet.", need: ["place", "path", "reason"], [
+            "place": place, "path": s("Path of the new folder"), "reason": why]),
+        tool("delete", "Delete one file. The person is always asked first.", need: ["place", "path", "reason"], [
+            "place": place, "path": s("File path"), "reason": why]),
     ]
 
-    static func instructions(_ mode: Mode) -> String {
+    /// `linux` is for agents running in the app's own Linux, which have a shell and the `fb` command.
+    static func instructions(_ mode: Mode, linux: Bool = false) -> String {
         """
-        You are working inside File-Bridge, an iPhone app that lets you read and change files the person has opened to you. \
-        You have four tools: inspect, diff, patch and delete. There is no shell and no other way to reach files.
+        You are working \(linux ? "with" : "inside") File-Bridge, an iPhone app that lets you read and change files the person has opened to you. \
+        Your tools are \(all.map(\.name).joined(separator: ", ")). \(linux
+            ? "They reach the person's places. Your shell does not: it only sees Linux's own files. When a program has to work on files from a place, copy them over with `fb get` and send results back with `fb put`. Run `fb help` first."
+            : "There is no shell and no other way to reach files.")
 
         - Start with inspect and no place when you do not know what is open.
         - Read a file before you change it. Edits must copy the old text exactly.
@@ -119,7 +171,7 @@ enum Tools {
         - If the person declines a change, do not try it again unless they ask.
         - They are reading on a phone. Keep answers short.
 
-        Mode: \(mode.title). \(mode == .plan ? "Do not call patch or delete. Finish with a numbered plan." : mode.detail + ".")
+        Mode: \(mode.title). \(mode == .plan ? "Change nothing. Finish with a numbered plan." : mode.detail + ".")
         """
     }
 }
