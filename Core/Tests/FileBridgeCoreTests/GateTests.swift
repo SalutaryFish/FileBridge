@@ -338,10 +338,16 @@ final class GateTests: XCTestCase {
         try await g.forgetName(2)
         log = await g.state.log
         none(log.path(2)); none(log.firstBroken())
-        var raw = try String(contentsOf: base.appendingPathComponent("store/gate.json"), encoding: .utf8)
-        raw = raw.replacingOccurrences(of: "\"action\":\"patch\"", with: "\"action\":\"inspect\"")
-        let bad = try JSONDecoder().decode(GateState.self, from: Data(raw.utf8))
-        eq(bad.log.firstBroken(), 2)
+        // Changing an old line, or cutting lines off the end, is noticed.
+        let lines = base.appendingPathComponent("store/log.jsonl"), raw = try String(contentsOf: lines, encoding: .utf8)
+        eq(raw.split(separator: "\n").count, 2)
+        func reload(_ t: String) async throws -> Int? {
+            try Data(t.utf8).write(to: lines)
+            return await (try Gate(store: base.appendingPathComponent("store"), opener: BasicOpener(), presence: me)).state.broken()
+        }
+        none(try await reload(raw))
+        eq(try await reload(raw.replacingOccurrences(of: "\"action\":\"patch\"", with: "\"action\":\"inspect\"")), 2)
+        eq(try await reload(String(raw.split(separator: "\n")[0]) + "\n"), 2)
         try Data("junk".utf8).write(to: base.appendingPathComponent("store/gate.json"))
         XCTAssertThrowsError(try Gate(store: base.appendingPathComponent("store"), opener: BasicOpener(), presence: me))
     }

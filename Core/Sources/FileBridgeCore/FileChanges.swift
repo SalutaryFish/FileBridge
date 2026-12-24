@@ -321,7 +321,7 @@ extension Gate {
         let proposal = Proposal(id: UUID(), session: session, agent: agent, placeID: place.id, placeName: place.name,
                                 path: kind == .upload ? p.to : path, kind: kind, format: .binary, diff: diff,
                                 note: String((args["reason"]?.stringValue ?? "").prefix(300)), reasons: why.filter { once.insert($0).inserted },
-                                created: Date(), before: nil, beforeSHA: nil, after: nil, plan: p, args: args, upload: upload, asked: path)
+                                created: Date(), before: nil, beforeSHA: nil, after: nil, plan: p, args: args, upload: upload, asked: path, task: task(of: session))
         if proposal.reasons.isEmpty { return .done(try carryOut(proposal)) }
         wait(proposal)
         return .ask(proposal)
@@ -355,6 +355,7 @@ extension Gate {
         }
         var snap = Snapshot(session: p.session, agent: p.agent, placeID: p.placeID, placeName: p.placeName, path: p.path, kind: p.kind)
         snap.folders = now.folders
+        (snap.task, snap.note) = (p.task, p.note.isEmpty ? nil : p.note)
         var batch = Batch(placeID: dest.id, placeName: dest.name, to: now.to, renamed: now.renames)
         for w in now.writes {
             var before: FileStamp?

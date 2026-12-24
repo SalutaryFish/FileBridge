@@ -93,7 +93,7 @@ final class ChatTests: XCTestCase {
         eq(file(), "hello phone\n")
         eq(r.text, "On it. ✨Done.")
         eq(r.messages.map(\.role), [.assistant, .tool, .assistant])
-        eq(r.messages[0].usage, Usage(input: 100, output: 5))
+        eq(r.messages[0].usage, Usage(input: 100, output: 5, cached: 90))
         eq(r.messages[1].results[0].decision, "Approved")
         // Second request: signed thinking goes back untouched, the result follows its call.
         let m = try need(web.body(1)["messages"]?.arrayValue)

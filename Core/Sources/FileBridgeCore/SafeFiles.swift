@@ -18,6 +18,8 @@ struct FileEntry: Hashable, Sendable {
     var kind: Kind
     var size: Int
     var modified: Date
+    /// When it was made. Only Apple's systems say.
+    var created: Date? = nil
 }
 
 /// Reads and writes under one root folder without ever following a link below it.
@@ -82,6 +84,14 @@ struct SafeFiles: Sendable {
         let t = st.st_mtim
         #endif
         return Date(timeIntervalSince1970: Double(t.tv_sec) + Double(t.tv_nsec) / 1e9)
+    }
+
+    private static func made(_ st: stat) -> Date? {
+        #if canImport(Darwin)
+        return Date(timeIntervalSince1970: Double(st.st_birthtimespec.tv_sec) + Double(st.st_birthtimespec.tv_nsec) / 1e9)
+        #else
+        return nil
+        #endif
     }
 
     func isFolder(_ path: String) throws -> Bool {
@@ -324,7 +334,7 @@ struct SafeFiles: Sendable {
                 default: continue
                 }
                 if out.count >= limit { closedir(d); return (out, true) }
-                out.append(FileEntry(path: rel, kind: kind, size: kind == .file ? Int(st.st_size) : 0, modified: Self.date(st)))
+                out.append(FileEntry(path: rel, kind: kind, size: kind == .file ? Int(st.st_size) : 0, modified: Self.date(st), created: Self.made(st)))
                 if kind == .folder, level < depth { queue.append((at + [name], level + 1)) }
             }
             closedir(d)

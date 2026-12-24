@@ -66,6 +66,7 @@ struct Proposal: Identifiable, Hashable, Sendable {
     var details: [String] = []
     /// Folders to make first, for a new file.
     var folders: [String] = []
+    var task: UUID? = nil
 
     /// What the approval card lists when there is more to say than a diff.
     var lines: [String] { plan?.lines ?? details }
@@ -94,6 +95,11 @@ enum Outcome: Sendable {
 /// Confirms the owner is holding the phone. The app answers with Face ID.
 protocol Presence: Sendable {
     func confirm(_ reason: String) async -> Bool
+    /// For approving a change. The app may let one check stand for a few minutes, if the owner chose that.
+    func confirmChange(_ reason: String) async -> Bool
+}
+extension Presence {
+    func confirmChange(_ reason: String) async -> Bool { await confirm(reason) }
 }
 
 /// What the gate remembers about one chat.
@@ -102,6 +108,7 @@ struct SessionGuard: Codable, Sendable {
     /// Where hidden instructions were seen. Once set, every change in this chat needs approval.
     var suspicious: String?
     var changed: Set<String> = []
+    var task: UUID?
 }
 
 struct GateState: Codable, Sendable {
@@ -110,6 +117,15 @@ struct GateState: Codable, Sendable {
     var log = AuditLog()
     var snapshots: [Snapshot] = []
     var guards: [UUID: SessionGuard] = [:]
+    /// Oldest first. Nil in what versions before 0.6 saved.
+    var tasks: [TaskInfo]?
+    /// How long the log was at the last save, so that lines cut off its end are missed.
+    var logLines: Int?
+
+    /// The first line of the log that does not add up, or nil. `after` skips lines checked before.
+    func broken(after: Int = 0) -> Int? {
+        log.firstBroken(after: after) ?? ((logLines ?? 0) > log.entries.count ? log.entries.count + 1 : nil)
+    }
 }
 
 /// The only way to a file. Every request, from the chat or anywhere else, passes through `call`.
@@ -123,6 +139,9 @@ actor Gate {
     let maxText = 60_000
     /// File-Bridge's own data. No place can reach it, or an agent could rewrite its own rules.
     let own: String
+    /// How many lines of the log are on disk already.
+    private var logged: Int
+    private let logURL: URL
 
     init(store: URL, own: URL? = nil, opener: PlaceOpening, presence: Presence) throws {
         self.store = store
@@ -131,14 +150,32 @@ actor Gate {
         try FileManager.default.createDirectory(at: store.appendingPathComponent("copies"), withIntermediateDirectories: true)
         self.own = try SafeFiles(root: (own ?? store).path).root.lowercased()
         let file = store.appendingPathComponent("gate.json")
-        if FileManager.default.fileExists(atPath: file.path) {
-            // Never start from empty rules because the saved ones could not be read.
-            state = try JSONDecoder().decode(GateState.self, from: Data(contentsOf: file))
-        } else { state = GateState() }
+        // Never start from empty rules because the saved ones could not be read.
+        var saved = FileManager.default.fileExists(atPath: file.path) ? try JSONDecoder().decode(GateState.self, from: Data(contentsOf: file)) : GateState()
+        // Before 0.6 the log was part of gate.json. It moves to its own file with the next save.
+        let lines = store.appendingPathComponent("log.jsonl"), moved = FileManager.default.fileExists(atPath: lines.path)
+        if moved { saved.log = AuditLog(lines: try Data(contentsOf: lines)) }
+        logURL = lines
+        logged = moved ? saved.log.entries.count : 0
+        state = saved
     }
 
+    /// The log goes first: something that was not written down did not happen.
     private func save() throws {
-        try Self.write(try JSONEncoder().encode(state), to: store.appendingPathComponent("gate.json"))
+        if state.log.entries.count > logged {
+            let new = try state.log.lines(from: logged)
+            if FileManager.default.fileExists(atPath: logURL.path) {
+                let f = try FileHandle(forWritingTo: logURL)
+                defer { try? f.close() }
+                try f.seekToEnd()
+                try f.write(contentsOf: new)
+            } else { try Self.write(new, to: logURL) }
+            logged = state.log.entries.count
+        }
+        var rest = state
+        rest.log = AuditLog()
+        (rest.logLines, state.logLines) = (logged, logged)
+        try Self.write(try JSONEncoder().encode(rest), to: store.appendingPathComponent("gate.json"))
     }
     private static func write(_ d: Data, to url: URL) throws {
         #if os(iOS)
@@ -154,12 +191,14 @@ actor Gate {
     func kept(_ sha: String) throws -> Data { try Data(contentsOf: copyURL(sha)) }
     /// Saved before anything is touched, so a crash halfway still leaves something to undo.
     func record(_ s: Snapshot) throws { state.snapshots.append(s); try save() }
+    func record(at i: Int) throws { state.snapshots[i].time = Date(); try save() }
     func unrecord(_ id: UUID) { state.snapshots.removeAll { $0.id == id }; try? save() }
     func wait(_ p: Proposal) { pending[p.id] = p }
     func log(_ session: UUID, _ agent: String, _ action: String, _ place: String, _ path: String, _ result: String) throws {
-        state.log.add(session: session, agent: agent, action: action, place: place, path: path, result: result)
+        state.log.add(session: session, task: task(of: session), agent: agent, action: action, place: place, path: path, result: result)
         try save()
     }
+    func task(of session: UUID) -> UUID? { state.guards[session]?.task }
 
     // MARK: Owner's controls
 
@@ -236,20 +275,42 @@ actor Gate {
         state.log.add(session: nil, agent: agent, action: action, place: place, path: "", result: result)
         try? save()
     }
-    func forgetName(_ seq: Int) throws { state.log.forget(seq); try save() }
+    func forgetName(_ seq: Int) throws {
+        state.log.forget(seq)
+        try Self.write(state.log.lines(from: 0), to: logURL)
+        logged = state.log.entries.count
+    }
     func forgetSession(_ id: UUID) throws {
         state.guards[id] = nil
         pending = pending.filter { $0.value.session != id }
         try save()
     }
     /// A new message starts a new run, so the count of changed files starts over.
-    func beginRun(_ session: UUID) { state.guards[session, default: .init()].changed = [] }
+    /// `title` is what the person asked. Without one, the first reason the agent gives becomes the title.
+    func beginRun(_ session: UUID, title: String = "", agent: String = "") {
+        let t = TaskInfo(session: session, agent: agent, title: String(title.prefix(120)))
+        state.guards[session, default: .init()].changed = []
+        state.guards[session]?.task = t.id
+        var all = state.tasks ?? []
+        // A task nothing was done in leaves no trace.
+        if let last = all.last, last.session == session, !state.log.entries.suffix(50).contains(where: { $0.task == last.id }) { all.removeLast() }
+        all.append(t)
+        if all.count > 2000 { all.removeFirst(all.count - 2000) }
+        state.tasks = all
+    }
+    /// Every request belongs to a task, even when nobody announced one.
+    func named(_ session: UUID, _ agent: String, _ reason: String?) {
+        if task(of: session) == nil { beginRun(session, agent: agent) }
+        guard let r = reason, !r.isEmpty, let id = task(of: session), let i = state.tasks?.lastIndex(where: { $0.id == id }), state.tasks![i].title.isEmpty else { return }
+        state.tasks![i].title = String(r.prefix(120))
+    }
 
     // MARK: Tools
 
     func call(_ tool: String, _ args: JSONValue, session: UUID, agent: String, mode: Mode) -> Outcome {
         var place: Place?
         var path = ""
+        named(session, agent, args["reason"]?.stringValue)
         do {
             guard !state.paused else { throw GateError(.paused, "The person has paused file access. Wait until they resume it.") }
             guard let spec = Tools.all.first(where: { $0.name == tool }) else { throw GateError(.unknownTool, "There is no tool called \(tool).") }
@@ -309,7 +370,7 @@ actor Gate {
         case .ask: "ASKED"
         case .refused(let e): e.code.rawValue
         }
-        state.log.add(session: session, agent: agent, action: tool, place: place?.name ?? "", path: path, result: result)
+        state.log.add(session: session, task: task(of: session), agent: agent, action: tool, place: place?.name ?? "", path: path, result: result)
         do { try save() } catch {
             // A read that cannot be logged is not handed over.
             if case .ask(let p) = o { pending[p.id] = nil }
@@ -487,33 +548,54 @@ actor Gate {
         if guardState.changed.count >= 5, !guardState.changed.contains(fileKey) { reasons.append(.manyFiles) }
         return Proposal(id: UUID(), session: session, agent: agent, placeID: place.id, placeName: place.name, path: path,
                         kind: kind, format: format, diff: diff, note: String((args["reason"]?.stringValue ?? "").prefix(300)),
-                        reasons: reasons, created: Date(), before: before, beforeSHA: sha, after: after, folders: folders)
+                        reasons: reasons, created: Date(), before: before, beforeSHA: sha, after: after, folders: folders, task: task(of: session))
     }
 
     // MARK: Approval
 
     /// Asks for Face ID, then saves. Works once per proposal. If Face ID is cancelled, the proposal stays open.
-    func approve(_ id: UUID) async throws -> String {
+    /// `without` leaves out some parts of an edit, by number (see `Proposal.parts`).
+    func approve(_ id: UUID, without: Set<Int> = []) async throws -> String {
         guard let p = pending[id] else { throw GateError(.expired, "This change is no longer waiting.") }
-        guard await presence.confirm(p.question) else {
+        guard await presence.confirmChange(p.question) else {
             throw GateError(.notConfirmed, "Not confirmed. Nothing was saved.")
         }
-        // The await above let other work run, so look again before using it up.
-        guard !state.paused, pending.removeValue(forKey: id) != nil else { throw GateError(.expired, "This change is no longer waiting.") }
+        return try carry(id, without)
+    }
+    /// Asks once for all of them. Each is then checked and saved on its own, so one that fails stops no other.
+    func approve(_ ids: [UUID]) async throws -> [UUID: Result<String, GateError>] {
+        let list = ids.compactMap { pending[$0] }
+        guard !list.isEmpty else { throw GateError(.expired, "These changes are no longer waiting.") }
+        guard await presence.confirmChange(list.count == 1 ? list[0].question : "Approve \(list.count) changes") else {
+            throw GateError(.notConfirmed, "Not confirmed. Nothing was saved.")
+        }
+        var out: [UUID: Result<String, GateError>] = [:]
+        for p in list {
+            do { out[p.id] = .success(try carry(p.id, [])) }
+            catch { out[p.id] = .failure(error as? GateError ?? GateError(.ioFailed, error.localizedDescription)) }
+        }
+        return out
+    }
+    private func carry(_ id: UUID, _ without: Set<Int>) throws -> String {
+        // Asking let other work run, so look again before using it up.
+        guard !state.paused, var p = pending[id] else { throw GateError(.expired, "This change is no longer waiting.") }
+        let parts = p.total
+        if !without.isEmpty { p = try p.leaving(out: without) }
+        pending[id] = nil
         do {
-            let text = try commit(p)
-            state.log.add(session: p.session, agent: "You", action: "approve", place: p.placeName, path: p.path, result: "OK")
+            let text = try commit(p) + (without.isEmpty ? "" : " The person left out \(without.count) of the \(parts) parts you proposed. Read the file again to see what was saved.")
+            state.log.add(session: p.session, task: p.task, agent: "You", action: "approve", place: p.placeName, path: p.path, result: "OK")
             try save()
             return text
         } catch let e as GateError {
-            state.log.add(session: p.session, agent: "You", action: "approve", place: p.placeName, path: p.path, result: e.code.rawValue)
+            state.log.add(session: p.session, task: p.task, agent: "You", action: "approve", place: p.placeName, path: p.path, result: e.code.rawValue)
             try? save()
             throw e
         }
     }
     func decline(_ id: UUID) throws {
         guard let p = pending.removeValue(forKey: id) else { return }
-        state.log.add(session: p.session, agent: "You", action: "decline", place: p.placeName, path: p.path, result: "OK")
+        state.log.add(session: p.session, task: p.task, agent: "You", action: "decline", place: p.placeName, path: p.path, result: "OK")
         try save()
     }
 
@@ -546,6 +628,8 @@ actor Gate {
             }
         }
         var snap = Snapshot(session: p.session, agent: p.agent, placeID: p.placeID, placeName: p.placeName, path: p.path, kind: p.kind)
+        let lines = Diff.counts(p.diff)
+        (snap.task, snap.note, snap.added, snap.removed) = (p.task, p.note.isEmpty ? nil : p.note, lines.added, lines.removed)
         if let now {
             try Self.write(now.data, to: copyURL(now.stamp.sha))
             snap.before = now.stamp
@@ -591,7 +675,7 @@ actor Gate {
         if let b = s.batch {
             let message = try undoBatch(s, b)
             state.snapshots[i].undone = true
-            state.log.add(session: s.session, agent: "You", action: "undo", place: s.placeName, path: s.path, result: "OK")
+            state.log.add(session: s.session, task: s.task, agent: "You", action: "undo", place: s.placeName, path: s.path, result: "OK")
             try save()
             return message
         }
@@ -612,6 +696,7 @@ actor Gate {
         case .delete:
             guard current == nil else { throw GateError(.conflict, "There is a new file at \(s.path).") }
             guard let b = s.before else { break }
+            for f in try files.missingFolders(above: s.path) { try files.makeFolder(f) }
             try files.write(s.path, Data(contentsOf: copyURL(b.sha)), expecting: nil, mode: b.mode, modified: b.modified)
         case .edit:
             guard let b = s.before, let current else { throw GateError(.notFound, "\(s.path) is no longer there.") }
@@ -630,12 +715,12 @@ actor Gate {
         case .folder, .copy, .move, .upload, .handOver: break   // These have a batch, handled above.
         }
         state.snapshots[i].undone = true
-        state.log.add(session: s.session, agent: "You", action: "undo", place: s.placeName, path: s.path, result: "OK")
+        state.log.add(session: s.session, task: s.task, agent: "You", action: "undo", place: s.placeName, path: s.path, result: "OK")
         try save()
         return message
     }
 
-    func prune(keep: Int = 300) {
+    func prune(keep: Int = 1500) {
         guard state.snapshots.count > keep else { return }
         state.snapshots.removeFirst(state.snapshots.count - keep)
         let used = Set(state.snapshots.flatMap(\.kept))

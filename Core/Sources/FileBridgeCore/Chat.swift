@@ -2,9 +2,13 @@ import Foundation
 
 enum ProviderID: String, Codable, Sendable, CaseIterable, Identifiable {
     case claude, chatgpt, gemini
+    /// The real Claude Code in Linux, with the plan signed in to there. No key, and never an account here.
+    case claudeCode
     var id: String { rawValue }
-    var title: String { switch self { case .claude: "Claude"; case .chatgpt: "ChatGPT"; case .gemini: "Gemini" } }
-    var maker: String { switch self { case .claude: "Anthropic"; case .chatgpt: "OpenAI"; case .gemini: "Google" } }
+    /// Those that need an account in File-Bridge.
+    static let withAccounts: [ProviderID] = [.claude, .chatgpt, .gemini]
+    var title: String { switch self { case .claude: "Claude"; case .chatgpt: "ChatGPT"; case .gemini: "Gemini"; case .claudeCode: "Claude Code" } }
+    var maker: String { switch self { case .claude, .claudeCode: "Anthropic"; case .chatgpt: "OpenAI"; case .gemini: "Google" } }
 }
 
 enum Effort: String, Codable, Sendable, CaseIterable {
@@ -40,6 +44,8 @@ struct ToolResult: Codable, Hashable, Sendable {
 struct Usage: Codable, Hashable, Sendable {
     var input = 0
     var output = 0
+    /// The part of `input` that was read from the provider's cache, which costs much less.
+    var cached: Int?
 }
 
 struct ChatMessage: Codable, Hashable, Identifiable, Sendable {
@@ -70,6 +76,11 @@ struct ChatSession: Codable, Identifiable, Hashable, Sendable {
     var mode: Mode = .manual
     var model: ModelInfo?
     var effort: Effort = .medium
+    /// The session Claude Code keeps for this chat in Linux, once it has one.
+    var linuxSession: UUID?
+    /// How many messages that session has seen. More than that came from another model.
+    var linuxSeen: Int?
+    var pinned: Bool?
 
     /// A run that was cut off leaves tool calls with no answer, which every provider rejects.
     mutating func closeOpenCalls() {

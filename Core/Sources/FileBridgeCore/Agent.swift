@@ -30,7 +30,7 @@ struct Agent: Sendable {
     func run(_ session: ChatSession, emit: @Sendable (AgentEvent) async -> Void) async throws {
         guard let model = session.model else { throw ProviderError(kind: .signIn, message: "Choose a model first.") }
         var messages = session.messages
-        await gate.beginRun(session.id)
+        await gate.beginRun(session.id, title: messages.last { $0.role == .user }?.text ?? "", agent: model.provider.title)
         for _ in 0..<maxSteps {
             let turn = Turn(model: model, effort: session.effort, system: Tools.instructions(session.mode), messages: messages)
             let reply = try await ask(turn, emit)

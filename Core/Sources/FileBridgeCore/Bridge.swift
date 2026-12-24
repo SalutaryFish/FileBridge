@@ -49,6 +49,9 @@ actor Bridge {
     private var wrong = 0
     private var sessions: [String: Session] = [:]
     private var tickets: [UUID: Ticket] = [:]
+    /// Claude Code running for one of the app's own chats. Its requests count as that chat's.
+    private struct ChatLine { var chat: UUID; var mode: Mode; var hash: String }
+    private var chats: [UUID: ChatLine] = [:]
     private let file: URL
     private let gate: Gate
     private let presence: Presence
@@ -116,6 +119,20 @@ actor Bridge {
         try save()
     }
     func reopen() { shut = false; wrong = 0 }
+
+    /// Gives Claude Code in Linux a code of its own for one chat. It works only on 127.0.0.1 and only until the chat closes.
+    func openChat(_ chat: UUID, mode: Mode) -> String {
+        let code = "chat-" + Hash.base64url(Hash.randomBytes(24))
+        chats[chat] = ChatLine(chat: chat, mode: mode, hash: Hash.hex(code))
+        return code
+    }
+    func setChat(_ chat: UUID, mode: Mode) { chats[chat]?.mode = mode }
+    func closeChat(_ chat: UUID) { chats[chat] = nil }
+    private func chatLine(_ r: HTTPRequest) -> ChatLine? {
+        guard let a = r.headers["authorization"], a.lowercased().hasPrefix("bearer chat-") else { return nil }
+        let h = Hash.hex(String(a.dropFirst(7)))
+        return chats.values.first { $0.hash == h }
+    }
     func name(session: UUID) -> String? {
         sessions.values.first { $0.id == session }.flatMap { s in computers.first { $0.id == s.computer }?.name }
     }
@@ -155,6 +172,10 @@ actor Bridge {
         }
         // A web page must not be able to use a computer's connection.
         if let o = r.headers["origin"], o != "http://" + (r.headers["host"] ?? "") { return HTTPResponse(status: 403) }
+        if local, let line = chatLine(r) {
+            guard r.path == "/mcp" else { return HTTPResponse(status: 404) }
+            return await serve(r, Computer(id: line.chat, name: ProviderID.claudeCode.title, mode: line.mode, salt: "", hash: ""), line.chat.uuidString, line.chat, linux: false)
+        }
         guard let who = await allowed(r) else {
             return .json(shut ? 429 : 401, ["error": "Add this computer in File-Bridge and use its code."])
         }
@@ -162,6 +183,9 @@ actor Bridge {
         // A client that keeps no session still gets one memory, so it cannot shed a warning by leaving the ID out.
         let fresh = JSONValue.parse(r.body).map { j in (j.arrayValue ?? [j]).contains { $0["method"] == "initialize" } } ?? false
         let (key, session) = await open(r.headers["mcp-session-id"] ?? (fresh ? nil : who.id.uuidString), who)
+        return await serve(r, who, key, session, linux: local)
+    }
+    private func serve(_ r: HTTPRequest, _ who: Computer, _ key: String, _ session: UUID, linux local: Bool) async -> HTTPResponse {
         if r.method == "DELETE" {
             sessions[key] = nil
             return HTTPResponse(status: 200)
@@ -200,17 +224,18 @@ actor Bridge {
         var key = UUID().uuidString
         if let s = sent, !s.isEmpty, s.count <= 64, s.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }) { key = s }
         if let s = sessions[key] {
-            guard s.computer == who.id else { key = UUID().uuidString; return start(key, who, now) }
+            guard s.computer == who.id else { key = UUID().uuidString; return await start(key, who, now) }
             // A long gap means a new job, so the count of changed files starts over.
-            if now.timeIntervalSince(s.used) > 600 { await gate.beginRun(s.id) }
+            if now.timeIntervalSince(s.used) > 600 { await gate.beginRun(s.id, agent: who.name) }
             sessions[key]?.used = now
             return (key, s.id)
         }
-        return start(key, who, now)
+        return await start(key, who, now)
     }
-    private func start(_ key: String, _ who: Computer, _ now: Date) -> (String, UUID) {
+    private func start(_ key: String, _ who: Computer, _ now: Date) async -> (String, UUID) {
         let s = Session(computer: who.id, id: UUID(), used: now)
         sessions[key] = s
+        await gate.beginRun(s.id, agent: who.name)
         return (key, s.id)
     }
 
@@ -229,11 +254,11 @@ actor Bridge {
                 computers[i].client = p["clientInfo"]?["name"]?.stringValue.map { String($0.prefix(40)) }
                 computers[i].lastSeen = Date()
                 try? save()
+                await gate.record(who.name, "connect", "", "OK")
             }
-            await gate.record(who.name, "connect", "", "OK")
             await changed()
             return ok(["protocolVersion": .string(Self.versions.contains(asked) ? asked : Self.versions[0]), "capabilities": ["tools": [:]],
-                       "serverInfo": ["name": "file-bridge", "title": "File-Bridge", "version": "0.5"],
+                       "serverInfo": ["name": "file-bridge", "title": "File-Bridge", "version": "0.6"],
                        "instructions": .string(Tools.instructions(who.mode, linux: local))])
         case "ping": return ok([:])
         case "tools/list":

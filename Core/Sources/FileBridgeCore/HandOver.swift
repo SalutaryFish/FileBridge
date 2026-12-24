@@ -35,6 +35,7 @@ extension Gate {
     /// `family` is every session of the same computer: what misled one of them counts for all.
     func fetch(_ name: String, _ path: String, offset: Int, ticket: UUID?, session: UUID, family: [UUID], agent: String) -> FetchOutcome {
         var place: Place?, clean = path
+        named(session, agent, nil)
         do {
             guard !state.paused else { throw GateError(.paused, "The person has paused file access. Wait until they resume it.") }
             let p = try openPlace(name)
@@ -94,7 +95,7 @@ extension Gate {
                     }
                     let ask = Proposal(id: UUID(), session: session, agent: agent, placeID: p.id, placeName: p.name, path: clean, kind: .handOver,
                                        format: .binary, diff: [], note: "", reasons: why, created: now, before: nil, beforeSHA: nil, after: nil,
-                                       handing: entries, details: some(secret, "holds private values") + some(unknown, "cannot be checked"))
+                                       handing: entries, details: some(secret, "holds private values") + some(unknown, "cannot be checked"), task: task(of: session))
                     wait(ask)
                     try log(session, agent, "fetch", p.name, clean, "ASKED")
                     return .ask(ask)
@@ -129,6 +130,7 @@ extension Gate {
 
     func receive(_ name: String, _ path: String, _ upload: Upload, _ args: JSONValue, session: UUID, family: [UUID], agent: String, mode: Mode) -> Outcome {
         var place: Place?, clean = path
+        named(session, agent, args["reason"]?.stringValue)
         do {
             guard !state.paused else { throw GateError(.paused, "The person has paused file access. Wait until they resume it.") }
             let p = try openPlace(name)

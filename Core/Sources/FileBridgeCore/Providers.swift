@@ -45,7 +45,7 @@ protocol ReplyReader {
 
 enum Providers {
     static func get(_ id: ProviderID) -> Provider {
-        switch id { case .claude: ClaudeProvider(); case .chatgpt: OpenAIProvider(); case .gemini: GeminiProvider() }
+        switch id { case .claude: ClaudeProvider(); case .chatgpt: OpenAIProvider(); case .gemini: GeminiProvider(); case .claudeCode: ClaudeProvider() }
     }
     static func post(_ url: String, _ headers: [String: String], _ body: JSONValue) -> URLRequest {
         var r = URLRequest(url: URL(string: url)!)
@@ -159,6 +159,7 @@ struct ClaudeProvider: Provider {
             case "message_start":
                 let u = e["message"]?["usage"]
                 usage.input = ["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"].reduce(0) { $0 + (u?[$1]?.intValue ?? 0) }
+                usage.cached = u?["cache_read_input_tokens"]?.intValue
             case "content_block_start":
                 guard let b = e["content_block"] else { break }
                 blocks[i] = b
@@ -286,6 +287,7 @@ struct OpenAIProvider: Provider {
                 cut = e["type"] == "response.incomplete"
                 usage.input = e["response"]?["usage"]?["input_tokens"]?.intValue ?? 0
                 usage.output = e["response"]?["usage"]?["output_tokens"]?.intValue ?? 0
+                usage.cached = e["response"]?["usage"]?["input_tokens_details"]?["cached_tokens"]?.intValue
             case "response.failed", "error":
                 let err = e["response"]?["error"] ?? e["error"] ?? e
                 let code = err["code"]?.stringValue ?? ""
