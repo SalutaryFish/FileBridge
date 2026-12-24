@@ -7,10 +7,16 @@ Last updated: 2026-12-24, after adding the file tools and `fb` (0.5.0, build 11,
 
 ## Status right now
 
+- **`site/` is a clickable model of the app** (2026-12-24, asked for by the owner), private at
+  https://claude.ai/artifact/2vsfzepGTZiSii4AZC7vpv. A mock-up with example files to try ideas on: a
+  Files tab with a full manager and editor, approval of single parts of a change, "what agents see".
+  Nothing in it is in the app yet. It puts Safety inside Access to make room for the Files tab. Plain
+  HTML, CSS and scripts, no build; open `site/index.html` through any local web server.
 - **The owner chose tools over mounting places into Linux** (2026-12-24), for control over how data is
   reached. **0.5.0** (branch `file_access_test`, not merged) adds `find`, `search`, `copy`, `move`,
   `mkdir`, more options on `inspect` and `patch`, and `fb get`/`fb put` in Linux. 64 Core tests
-  pass, including the real `fb` script under BusyBox. Not yet tried on the iPhone. How it works:
+  pass, including the real `fb` script under BusyBox. GitHub's Build and Walk pass (runs 51551705876
+  and 51551705941); in the Walk, `fb get` brings a file into the real Linux. Not yet tried on the iPhone. How it works:
   - A copy, move, new folder or upload is a `Plan` (`FileChanges.swift`), worked out to ask and again at
     approval. If the two differ, nothing happens. One `Batch` in the snapshot undoes all of it.
   - Moving a folder is refused if anything in it is blocked by the rules, or if it holds File-Bridge's
@@ -84,7 +90,8 @@ Last updated: 2026-12-24, after adding the file tools and `fb` (0.5.0, build 11,
 
 ## Next steps
 
-1. **Owner: try 0.5.0**, the new tools from Claude Code and `fb` in Linux. Then the second group of tools:
+1. **Owner: go through the model in `site/`** and say which ideas should become real.
+   **And try 0.5.0**, the new tools from Claude Code and `fb` in Linux. Then the second group of tools:
    one approval for a `patch` over several files, `zip`/`.ipa` contents, checksums and file details,
    deleting a folder. Later: pictures and PDFs, editing databases, undo for agents.
 2. **JIT, opt-in through StikDebug** (the owner put this off on 2026-12-24; closes the compute gap, about 4x): when StikDebug starts the app
@@ -164,6 +171,7 @@ tries to get around iOS. Picked folders work everywhere.
 | `Linux/NOTICE.md` | Licences of SwiptermKit, its kernel and Alpine; what File-Bridge keeps out of Linux |
 | `UITests/WalkTests.swift`, `UITests/computer.py` | Simulator walk-through and the fake computer it talks to |
 | `tools/typecheck/` | Type-checks the app without Xcode, against stand-ins for Apple's frameworks |
+| `site/` | Clickable model of the app, for trying out ideas |
 | `bench/` | `bench.c` speed test, prebuilt `bench-arm64`, `results/` from each environment |
 | `.github/workflows/build.yml` | Builds the unsigned .ipa on every push |
 | `.github/workflows/screens.yml` | "Walk": runs the walk-through in the Simulator, keeps screenshots |
@@ -245,6 +253,8 @@ tries to get around iOS. Picked folders work everywhere.
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-24**: `site/`, a clickable model of the app with a file manager and editor.
 
 - **2026-12-24, 0.5.0** (branch `file_access_test`): file tools with useful arguments, and `fb` to copy
   files between places and Linux.

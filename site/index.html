@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>File-Bridge model</title>
+<meta name="claude:search" content="An interactive model of File-Bridge, an iPhone app that lets AI agents work on your files under your rules. Browse, sort, tag, rename and edit example files, approve an agent's changes part by part, try its rules and use a small terminal. Graphite with one iris accent, for phone and desktop. Also: file manager, file explorer, text editor, app prototype.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/regular/style.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/fill/style.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app">
+  <nav id="tabs" aria-label="Main"></nav>
+  <main id="main">
+    <section class="view" id="v-files">
+      <aside id="side" aria-label="Places, searches and tags"></aside>
+      <div class="work">
+        <div id="strip" aria-label="Open files" hidden></div>
+        <div id="browse">
+          <div id="tools"></div>
+          <div id="eyes-note" hidden><i class="ph ph-robot"></i> You are seeing only what agents can reach. <button class="link" data-act="eyes">Show everything</button></div>
+          <div id="panes"></div>
+        </div>
+        <div id="edit" hidden>
+          <header id="ehead"></header>
+          <div id="findbar" hidden>
+            <div class="two"><input class="in" id="f-q" placeholder="Find" aria-label="Find" autocapitalize="off" spellcheck="false"><span id="f-n"></span><button class="chip" data-act="fopt" data-f="cs" aria-pressed="false" title="Tell capitals apart">Aa</button><button class="chip" data-act="fopt" data-f="word" aria-pressed="false" title="Whole words">ab</button><button class="chip" data-act="fopt" data-f="re" aria-pressed="false" title="Regular expression">.*</button><button class="ib sm" data-act="fprev" aria-label="Previous match"><i class="ph ph-caret-up"></i></button><button class="ib sm" data-act="fnext" aria-label="Next match"><i class="ph ph-caret-down"></i></button><button class="ib sm" data-act="fclose" aria-label="Close"><i class="ph ph-x"></i></button></div>
+            <div class="two"><input class="in" id="f-r" placeholder="Replace with" aria-label="Replace with" autocapitalize="off" spellcheck="false"><button class="btn sm" data-act="frep">Replace</button><button class="btn sm" data-act="frepall">All</button></div>
+          </div>
+          <div id="ebody"><div id="cmhost"></div><div id="pv"></div></div>
+          <div id="keys" hidden><button data-act="key" data-k="undo" aria-label="Undo"><i class="ph ph-arrow-u-up-left"></i></button><button data-act="key" data-k="redo" aria-label="Redo"><i class="ph ph-arrow-u-up-right"></i></button><button data-act="key" data-k="tab" aria-label="Indent"><i class="ph ph-arrow-line-right"></i></button><button data-act="key" data-k="left" aria-label="Left"><i class="ph ph-arrow-left"></i></button><button data-act="key" data-k="right" aria-label="Right"><i class="ph ph-arrow-right"></i></button><button data-act="key" data-k="# ">#</button><button data-act="key" data-k="- [ ] "><i class="ph ph-check-square"></i></button><button data-act="key" data-k="**|**"><b>B</b></button><button data-act="key" data-k="*|*"><em>I</em></button><button data-act="key" data-k="`|`">`</button><button data-act="key" data-k="(|)">( )</button><button data-act="key" data-k="{|}">{ }</button><button data-act="key" data-k="[|]">[ ]</button><button data-act="key" data-k="&quot;|&quot;">" "</button><button data-act="key" data-k="line" aria-label="Duplicate the line"><i class="ph ph-copy-simple"></i></button></div>
+          <footer id="estat"></footer>
+        </div>
+      </div>
+      <aside id="info" aria-label="Details"></aside>
+    </section>
+    <section class="view" id="v-chat" hidden></section>
+    <section class="view" id="v-terminal" hidden></section>
+    <section class="view" id="v-review" hidden></section>
+    <section class="view" id="v-bridge" hidden></section>
+    <section class="view" id="v-access" hidden></section>
+  </main>
+  <div id="veil"></div>
+  <section id="panel" aria-label="Side panel" hidden><header><b id="ptitle"></b><button class="ib" data-act="closepanel" aria-label="Close"><i class="ph ph-x"></i></button></header><div id="pbody"></div></section>
+  <div id="shade" hidden></div>
+  <div id="menu" role="menu" hidden></div>
+  <div id="pal" role="dialog" aria-label="Find anything" hidden><label><i class="ph ph-magnifying-glass"></i><input id="palq" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Find anything"></label><div id="pall"></div></div>
+  <div id="toast" role="status" hidden></div>
+  <div id="face" role="status" hidden></div>
+</div>
+<button id="unframe" class="btn" data-act="frame"><i class="ph ph-desktop"></i> Full size</button>
+<div id="ghost" aria-hidden="true"></div>
+<input type="file" id="picker" multiple hidden>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/xml/xml.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/css/css.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/htmlmixed/htmlmixed.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/markdown/markdown.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/shell/shell.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/swift/swift.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/yaml/yaml.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/continuelist.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/comment/comment.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldcode.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/foldgutter.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/brace-fold.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/fold/markdown-fold.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/selection/active-line.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/searchcursor.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/search/match-highlighter.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/keymap/sublime.min.js"></script>
+<script src="js/data.js"></script>
+<script src="js/core.js"></script>
+<script src="js/files.js"></script>
+<script src="js/editor.js"></script>
+<script src="js/agents.js"></script>
+<script src="js/terminal.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

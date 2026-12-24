@@ -1,0 +1,67 @@
+// A small shell over the same files. Linux only sees its own folder, as in the app.
+const T = { cwd: 'Linux', hist: [], at: 0, busy: false };
+const col = (c, s) => `<span class="c-${c}">${esc(s)}</span>`;
+const tpath = p => p === 'Linux' ? '~' : p.replace(/^Linux\//, '~/');
+function resolve(a = '') { let p = a.startsWith('~') ? 'Linux' + a.slice(1) : a.startsWith('/') ? 'Linux' + a : T.cwd + '/' + a; const o = []; for (const x of p.split('/')) { if (!x || x === '.') continue; if (x === '..') { if (o.length > 1) o.pop(); } else o.push(x); } return o.join('/'); }
+function words(s) { const o = []; let c = '', q = '', any = false; for (const ch of s) { if (q) { if (ch === q) q = ''; else c += ch; } else if (ch === '"' || ch === "'") { q = ch; any = true; } else if (ch === ' ') { if (c || any) o.push(c); c = ''; any = false; } else c += ch; } if (c || any) o.push(c); return o; }
+const need = (p, n) => { if (!node(p)) throw `${n}: no such file or folder`; return node(p); };
+const CMDS = {
+  help: () => [['ls, cd, pwd, tree', 'look around'], ['cat, head, tail, wc, grep, find', 'read and search'], ['echo, touch, mkdir, cp, mv, rm', 'change things'], ['fb places | ls | get | put', 'copy files to and from your places'], ['claude, codex', 'start an agent'], ['sort, uniq, date, clear, history', 'and the rest']].map(([a, b]) => col('a', a.padEnd(34)) + col('d', b)).join('\n') + '\n' + col('d', 'Pipes and > work. Tab completes names.'),
+  pwd: () => esc('/root' + T.cwd.slice(5)), date: () => esc(new Date().toString()), whoami: () => 'root', uname: () => 'Linux file-bridge 6.12.120 aarch64', history: () => T.hist.map((h, i) => `${String(i + 1).padStart(4)}  ${esc(h)}`).join('\n'),
+  ls: a => { const long = a.includes('-l') || a.includes('-la') || a.includes('-al'), all = a.some(x => /^-.*a/.test(x)), d = resolve(a.find(x => x[0] !== '-') || ''); const n = need(d, 'ls'); if (n.t === 'f') return esc(P.name(d)); const l = kids(d).filter(p => all || !P.name(p).startsWith('.')).sort(); return l.map(p => long ? `${isDir(p) ? 'd' : '-'}rw-r--r--  ${String(size(p)).padStart(9)}  ${new Date(node(p).m).toISOString().slice(0, 16).replace('T', ' ')}  ${isDir(p) ? col('a', P.name(p) + '/') : esc(P.name(p))}` : isDir(p) ? col('a', P.name(p) + '/') : esc(P.name(p))).join(long ? '\n' : '  '); },
+  cd: a => { const d = resolve(a[0] || '~'); if (!isDir(d)) throw `cd: ${a[0]}: not a folder`; T.cwd = d; }, tree: a => { const d = resolve(a[0] || ''); need(d, 'tree'); const w = (p, pre) => kids(p).sort().map((q, i, l) => pre + (i === l.length - 1 ? '└── ' : '├── ') + (isDir(q) ? col('a', P.name(q)) : esc(P.name(q))) + (isDir(q) ? '\n' + w(q, pre + (i === l.length - 1 ? '    ' : '│   ')) : '')).join('\n'); return col('a', tpath(d)) + '\n' + w(d, ''); },
+  cat: (a, inp) => a.length ? a.map(f => { const p = resolve(f), n = need(p, 'cat: ' + f); if (n.t === 'd') throw `cat: ${f} is a folder`; return esc(isText(p) ? n.c.replace(/\n$/, '') : `(${kind(p)[0].toLowerCase()}, ${fmtSize(size(p))})`); }).join('\n') : inp,
+  echo: a => esc(a.join(' ')), touch: a => { tx('touch', () => a.forEach(f => { const p = resolve(f); put(p, node(p) ? { ...node(p), m: Date.now() } : { t: 'f', c: '', m: Date.now(), k: Date.now() }); })); }, mkdir: a => { tx('mkdir', () => a.filter(x => x[0] !== '-').forEach(f => mkdirs(resolve(f)))); },
+  rm: a => { const r = a.some(x => /^-.*r/.test(x)), l = a.filter(x => x[0] !== '-').map(resolve); l.forEach(p => { if (need(p, 'rm').t === 'd' && !r) throw `rm: ${P.name(p)} is a folder. Use -r`; if (p === 'Linux') throw 'rm: that is everything. No'; }); trash(l); },
+  cp: a => two(a, true), mv: a => two(a, false), head: (a, i) => part(a, i, (l, n) => l.slice(0, n)), tail: (a, i) => part(a, i, (l, n) => l.slice(-n)),
+  wc: (a, i) => { const s = src(a, i); return `${plural(s ? s.split('\n').length : 0, 'line')}  ${plural((s.match(/\S+/g) || []).length, 'word')}  ${plural(s.length, 'character')}`; }, sort: (a, i) => esc(src(a, i).split('\n').sort((x, y) => x.localeCompare(y, undefined, { numeric: true }) * (a.includes('-r') ? -1 : 1)).join('\n')), uniq: (a, i) => { const l = src(a, i).split('\n').filter((x, n, r) => x !== r[n - 1]); return esc(l.join('\n')); },
+  grep: (a, i) => { const f = a.filter(x => x[0] !== '-'), re = makeRe(f[0] || '', { re: true, cs: !a.some(x => /^-.*i/.test(x)) }); if (!re) throw 'grep: give it something to look for'; const show = (l, pre) => l.split('\n').filter(x => (re.lastIndex = 0, re.test(x))).map(x => (pre ? col('d', pre + ':') : '') + esc(x).replace(new RegExp(re.source, re.flags), m => `<b class="c-a">${m}</b>`)); if (i != null && f.length < 2) return show(plainText(i)).join('\n'); const base = resolve(f[1] || ''); return tree(base).filter(isText).flatMap(p => show(node(p).c, isDir(base) ? p.slice(6) : '')).join('\n'); },
+  find: a => { const i = a.indexOf('-name'), pat = i >= 0 ? a[i + 1] : '*', d = resolve(a[0] && a[0][0] !== '-' ? a[0] : ''); return tree(d).filter(p => glob(pat, P.name(p))).map(p => esc('.' + p.slice(d.length))).join('\n'); },
+  clear: () => { S.term = []; return null; }, apk: async a => { if (a[0] !== 'add') throw 'apk: try apk add NAME'; out('d', `fetch https://dl-cdn.alpinelinux.org/alpine/v3.21/main/aarch64`); await wait(500); return a.slice(1).map((p, i) => `(${i + 1}/${a.length - 1}) Installing ${esc(p)}`).join('\n') + '\n' + col('g', 'OK: 214 MiB in 61 packages'); },
+  claude: async () => { out('a', '✻ Welcome to Claude Code'); await wait(400); return col('d', 'In the app this is the real Claude Code, signed in with your own plan.\nHere, use the Chat tab, or let it work on something from Bridge.'); }, codex: () => CMDS.claude(),
+  fb: async a => {
+    const [c, ...r] = a, f = r.filter(x => x[0] !== '-');
+    if (!c || c === 'help') return ['fb places                  list the open places', 'fb ls PLACE/FOLDER         list a folder', 'fb get PLACE/PATH [TO]     copy something here', 'fb put FROM PLACE/PATH     copy something to a place'].map(esc).join('\n');
+    if (S.paused) throw 'BRIDGE_PAUSED: The person has paused file access.';
+    if (c === 'places') return S.places.filter(p => p.perm !== 'off' && !p.linux).map(p => `${col('a', p.name.padEnd(12))} ${p.perm === 'read' ? 'read only' : p.ask ? 'read and write, every change needs approval' : 'read and write'}`).join('\n');
+    if (c === 'ls') { const d = (f[0] || '').replace(/\/$/, ''); if (!d) return CMDS.fb(['places']); if (!node(d) || !access(d).ok) throw `UNKNOWN_TARGET: nothing called ${d}`; return kids(d).filter(p => access(p).ok).map(p => esc(P.name(p) + (isDir(p) ? '/' : '')) + (isDir(p) ? '' : col('d', '  ' + fmtSize(size(p))))).join('\n'); }
+    if (c === 'get') {
+      const p = (f[0] || '').replace(/\/$/, ''); if (!node(p)) throw `NOT_FOUND: ${p || 'name a file'} does not exist.`; const ac = access(p); if (!ac.ok) { log('Linux', 'fetch', p, 'PATH_EXCLUDED'); throw `PATH_EXCLUDED: ${ac.text}.`; }
+      const ls = tree(p).filter(q => !isDir(q) && access(q).ok), to = free(f[1] ? (isDir(resolve(f[1])) ? P.join(resolve(f[1]), P.name(p)) : resolve(f[1])) : P.join(T.cwd, P.name(p)));
+      const sec = ls.filter(q => secretsIn(q).length), un = ls.filter(q => !isText(q));
+      if (sec.length || un.length) { out('w', `Waiting for your approval: ${sec.length ? `${plural(sec.length, 'file')} with private values` : `${plural(un.length, 'file')} that cannot be checked`}`); await new Promise(r => face(`Give Linux ${P.name(p)}`, r)); }
+      tx('fb get ' + P.name(p), () => isDir(p) ? ls.forEach(q => { mkdirs(P.dir(to + q.slice(p.length))); put(to + q.slice(p.length), clone(node(q))); }) : rekey(p, to, true), 'Linux'); log('Linux', 'fetch', p); return `Copied ${esc(p)} to ${esc(tpath(to))}`;
+    }
+    if (c === 'put') { const s = resolve(f[0] || ''), d = f[1]; need(s, 'fb'); if (!d) throw 'fb: say where, like Daybook/notes.txt'; let to = d.replace(/\/$/, ''); if (isDir(to) && !isDir(s)) to = P.join(to, P.name(s)); const ps = tree(s).filter(q => !isDir(q)).map(q => [q, to + q.slice(s.length)]), res = []; for (const [q, t] of ps) { if (!placeOf(t)) throw `UNKNOWN_TARGET: There is no open place called ${P.place(t)}.`; const old = node(t); if (old && old.c === node(q).c) { res.push('same'); continue; } const r = propose({ agent: 'Codex in Linux', kind: old ? 'edit' : 'create', path: t, before: old?.c, after: node(q).c, note: 'Sent with fb put' }); if (r.err) throw r.err; res.push(r.ask ? 'ask' : 'ok'); } const w = res.filter(x => x === 'ask').length; return w ? col('w', `${plural(w, 'file')} waiting in Review`) : `Saved: ${res.filter(x => x === 'ok').length} changed, ${res.filter(x => x === 'same').length} already the same`; }
+    throw `fb: there is no ${c}. Try fb help`;
+  }
+};
+const plainText = h => { const d = document.createElement('div'); d.innerHTML = h; return d.textContent; };
+const src = (a, i) => { const f = a.filter(x => x[0] !== '-' && !/^\d+$/.test(x))[0]; if (f) { const p = resolve(f); need(p, f); return node(p).c.replace(/\n$/, ''); } return plainText(i ?? ''); };
+const part = (a, i, f) => { const k = a.indexOf('-n'), n = k >= 0 ? +a[k + 1] : +(a.find(x => /^-\d+$/.test(x)) || '-10').slice(1); return esc(f(src(a, i).split('\n'), n).join('\n')); };
+function two(a, copy) { const l = a.filter(x => x[0] !== '-').map(resolve); if (l.length < 2) throw 'say what, and where to'; const to = l.pop(); l.forEach(p => { need(p, P.name(p)); tx(copy ? 'cp' : 'mv', () => { const q = isDir(to) ? P.join(to, P.name(p)) : to; if (node(q)) put(q, null); mkdirs(P.dir(q)); rekey(p, q, copy); }); }); }
+function out(c, s) { S.term.push(`<div>${col(c, s)}</div>`); drawTerm(); }
+async function run(line) {
+  S.term.push(`<div>${col('p', tpath(T.cwd))} # ${esc(line)}</div>`); if (!line.trim()) return drawTerm(); T.hist.push(line); T.at = T.hist.length; T.busy = true; drawTerm();
+  try {
+    for (const seq of line.split('&&')) {
+      const m = seq.match(/^(.*?)\s*(>>?)\s*(\S+)\s*$/), cmds = (m ? m[1] : seq).split('|'); let v = null;
+      for (const c of cmds) { const [n, ...a] = words(c.trim()); if (!CMDS[n]) throw `${n}: not found. Try help`; v = await CMDS[n](a, v); }
+      if (m) { const p = resolve(m[3]), t = plainText(v ?? '') + '\n'; tx('Write ' + P.name(p), () => write(p, m[2] === '>>' ? (node(p)?.c || '') + t : t, 'Linux')); } else if (v) S.term.push(`<div>${v}</div>`);
+    }
+  } catch (e) { S.term.push(`<div>${col('r', typeof e === 'string' ? e : e.message)}</div>`); }
+  T.busy = false; S.term = S.term.slice(-300); persist(); drawTerm(true);
+}
+function drawTerm(focus) {
+  const el = $('#v-terminal'); if (!el || el.hidden) return; const had = document.activeElement?.id === 'cmd', val = $('#cmd')?.value || '';
+  if (!S.term.length && !T.greet) { T.greet = 1; S.term.push(`<div>${col('d', 'This is Alpine Linux, running on your iPhone. Type ')}<b>help</b>${col('d', ' to see what this model understands.')}</div>`); }
+  el.innerHTML = `<header class="top"><div><b>Terminal</b><small>Alpine Linux, running on this iPhone</small></div><i class="sp"></i><button class="ib" data-act="go" data-d="Linux" aria-label="Linux files">${ico('folder-open')}</button><button class="ib" data-act="termmenu" aria-label="More">${ico('dots-three-circle')}</button></header>
+    <div class="term" id="term">${S.term.join('')}${T.busy ? '' : `<label class="ps"><span>${col('p', tpath(T.cwd))} # </span><input id="cmd" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Command" value="${esc(focus ? '' : val)}"></label>`}</div>
+    <div class="chips tk">${['fb places', 'fb get Daybook/budget.csv', 'ls -l', 'grep -i claude notes.txt', 'tree', 'fb get Postmark/invite.html'].map(c => `<button class="chip" data-act="type" data-c="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
+  const t = $('#term'); t.scrollTop = t.scrollHeight; const i = $('#cmd'); if (!i) return; if ((focus || had) && !(focus && touch() && !had)) { i.focus(); i.setSelectionRange(99, 99); }
+  i.onkeydown = e => {
+    if (e.key === 'Enter') { e.preventDefault(); run(i.value); } else if (e.key === 'ArrowUp') { e.preventDefault(); if (T.at) i.value = T.hist[--T.at] || ''; } else if (e.key === 'ArrowDown') { e.preventDefault(); i.value = T.hist[++T.at] || ''; if (T.at > T.hist.length) T.at = T.hist.length; }
+    else if (e.key === 'Tab') { e.preventDefault(); const w = i.value.match(/\S*$/)[0], first = !i.value.slice(0, -w.length || undefined).trim() || !i.value.includes(' '), place = /^fb /.test(i.value) && w.includes('/') ? 1 : /^fb (get|ls)/.test(i.value); let l; if (first) l = Object.keys(CMDS).filter(c => c.startsWith(w)); else { const cut = w.lastIndexOf('/') + 1, d = w.slice(0, cut); l = kids(place ? d.replace(/\/$/, '') : resolve(d)).filter(p => P.name(p).toLowerCase().startsWith(w.slice(cut).toLowerCase()) && p !== TRASH).map(p => d + P.name(p) + (isDir(p) ? '/' : '')); } if (l.length === 1) i.value = i.value.slice(0, i.value.length - w.length) + (l[0].includes(' ') ? `"${l[0]}"` : l[0]); else if (l.length) { S.term.push(`<div>${esc(l.map(x => x.replace(/.*\/(?=.)/, '')).join('  '))}</div>`); drawTerm(); } }
+  };
+}
+Object.assign(ACT, { type: el => { const i = $('#cmd'); if (i) run(el.dataset.c); }, termmenu: el => menu(el, [{ t: 'Clear the screen', i: 'eraser', f: () => { S.term = []; drawTerm(true); } }, { t: 'Copy everything', i: 'copy', f: () => copyText(plainText(S.term.join('\n'))) }, { t: 'What it understands', i: 'question', f: () => run('help') }]) });
