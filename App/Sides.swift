@@ -52,7 +52,7 @@ struct ChatsSide: View {
     var body: some View {
         let by = Dictionary(grouping: found, by: group)
         VStack(alignment: .leading, spacing: 0) {
-            SideTitle(text: "Chats") { IconButton(icon: "square.and.pencil", label: "New chat") { withAnimation(.nav) { app.newChat() } } }
+            SideTitle(text: "Chats") { IconButton(icon: "square.and.pencil", label: "New chat") { withAnimation(.nav) { _ = app.newChat() } } }
             SearchField(prompt: "Search chats", text: $search).padding(.horizontal, 12).padding(.bottom, 4)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {

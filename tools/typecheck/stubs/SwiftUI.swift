@@ -107,7 +107,7 @@ extension PrimitiveButtonStyle where Self == PlainButtonStyle { public static va
 public struct Animation: Equatable, Sendable { public static func easeOut(duration: Double) -> Animation { .init() }; public static let `default` = Animation(); public static func spring(response: Double = 0.5, dampingFraction: Double = 0.8, blendDuration: Double = 0) -> Animation { .init() } }
 public struct AnimationCompletionCriteria { public static let logicallyComplete = Self() }
 public func withAnimation<R>(_ a: Animation? = .default, completionCriteria: AnimationCompletionCriteria = .logicallyComplete, _ b: () throws -> R, completion: @escaping () -> Void) rethrows -> R { try b() }
-@discardableResult public func withAnimation<R>(_ a: Animation? = .default, _ b: () throws -> R) rethrows -> R { try b() }
+public func withAnimation<R>(_ a: Animation? = .default, _ b: () throws -> R) rethrows -> R { try b() }
 public struct AnyTransition { public static func move(edge: Edge) -> AnyTransition { .init() } }
 public protocol Gesture { associatedtype Value }
 public struct _End<V>: Gesture { public typealias Value = V }

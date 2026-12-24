@@ -32,6 +32,8 @@ unmodified, from the packages Anthropic and OpenAI publish on npm.
 - Its own helper scripts in Linux, listed in `App/Linux/LinuxFiles.swift`.
 - `xdg-open` and `open` inside Linux are commands of the app, which show http and https links in
   the app's browser.
+- `fb-chat-in` and `fb-chat-out` are commands of the app too. When chats on Claude Code are turned on in
+  Settings, they carry the messages of a chat to and from the unmodified `claude` program.
 - No folder of the app or the phone is mounted into Linux. Linux keeps everything in one disk image
   in the app's own folder.
 - Files cross over only as copies, through File-Bridge's rules and log, with the `fb` command. A

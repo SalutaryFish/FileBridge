@@ -2,7 +2,7 @@
 
 An iPhone app that lets Claude Code, Codex or a built-in chat read and change the files you open to them. Every request passes one gate with your rules, a copy is kept before each change, and changes can wait for Face ID.
 
-Version 0.3. Needs iOS 18 or later and a Mac with a version of Xcode that supports your iPhone's iOS.
+Version 0.6. Needs iOS 18 or later and a Mac with a version of Xcode that supports your iPhone's iOS.
 
 ## Run it
 
@@ -36,7 +36,7 @@ Good to know:
 The Terminal tab runs Alpine Linux inside File-Bridge, so Claude Code or Codex can run on the phone itself.
 
 1. Tap Start Linux. The first time it asks Face ID to let Linux connect, like a computer would.
-2. Type `install-claude` or `install-codex`, or use the Agents menu.
+2. Type `install-claude` or `install-codex`, or use the menu at the top.
 3. Start the agent and sign in with your own plan. Sign-in pages open in a browser inside the app.
 
 The agents reach your places through File-Bridge's local server, so rules, approvals and undo apply as usual. Linux cannot see your places directly: nothing of the phone is mounted into it.
@@ -47,16 +47,34 @@ The agents reach your places through File-Bridge's local server, so rules, appro
 - Linux runs on SwiptermKit, a Swift package Xcode downloads by itself. The app downloads Alpine Linux the first time Linux starts.
 - SwiptermKit is GPLv3 or later, with an extra term. See `Linux/NOTICE.md` before sharing the app.
 
+## Chatting with your Claude plan (optional)
+
+Chats need an API key, or Sign in with ChatGPT. There is a third way, off until you turn it on in Settings, Chat: File-Bridge runs the real, unmodified Claude Code in its Linux, signed in with your own plan, and shows the conversation in the Chat tab.
+
+1. In Terminal, start Linux, type `install-claude`, then `claude`, and sign in there.
+2. In Settings, Chat, turn on "Chat with your Claude plan".
+3. Pick Opus, Sonnet or Haiku under Claude Code in the chat's model list.
+
+File-Bridge never sees the sign-in. Claude Code's own tools are turned off, and it can use only File-Bridge's, so rules, approvals, the log and undo apply. It counts against your plan's limits, which the chat shows under Usage. The first message takes some seconds longer, while Claude Code starts. Before giving an app with this option to others, ask Anthropic: their terms do not clearly cover it.
+
 ## Getting around
 
-- Swipe from the left edge to go back, on every screen.
-- Swipe right anywhere on Bridge, Review, Access, Safety or Accounts to go back too.
-- Swipe right anywhere in Chat for the chat list, and left to close it.
-- Swipe along the tab bar to move one tab over.
+- Files, Chat, Terminal and Review are in the tab bar; Bridge, Access and Settings are under More. Settings, Tabs changes that.
+- Swipe right to go back. Where there is nothing to go back to, it opens the side: your chats, or the filters of Review.
+- Swipe left for what belongs to what you see: usage in a chat, details of a file or folder.
+- What you open from a chat goes back to that chat. The same holds for every tab.
+- Swipe along the tab bar to move one tab over. Hold the back arrow in Files to go up several folders.
+- Files and folders agents are busy with have a colour: working now, waiting for you, just changed.
 
-## Reading any file
+## Review
 
-Access has three ways to open a place:
+Review is the log of everything agents asked for. What waits for your yes is on top, and one task is one row however many files it touched. Search takes names and changed text, and words like `in:Notes`, `agent:Codex`, `kind:deleted`, `is:stopped` or `ext:md`. A change, a whole task, or everything after a point can be undone.
+
+## Access
+
+Each place has one of four levels: Off, Read, Ask (every change waits for you) or Edit (agents change files, and you can undo). Block a folder or file by tapping it, or write a rule with `*` and `**`.
+
+There are three ways to open a place:
 
 | Source | Where it works |
 |---|---|
@@ -97,4 +115,5 @@ Sign in with ChatGPT here uses OpenAI's open-source app flow. OpenAI offers that
 
 - Encryption on the bridge itself, and a relay for the Claude and ChatGPT phone apps.
 - Photos and file attachments in chat.
+- Tags and stars in Files, and columns side by side. The model in `site/` shows some of these.
 - Continuing long runs in the background. iOS gives an app only a short time after you leave it.
