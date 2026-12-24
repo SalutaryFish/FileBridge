@@ -58,28 +58,45 @@
 
   const deny = ['**/.env*', '**/*.pem', '**/*.key', '**/Cookies/**', '**/*-wal'];
   const place = (name, icon, about, x) => Object.assign({ name, icon, about, perm: 'write', ask: true, del: false, allow: ['**'], deny: deny.slice() }, x);
+  const at = ago;
   window.SEED = {
-    v: 1, nodes,
+    v: 2, nodes, first: Object.keys(nodes),
     places: [
       place('Daybook', 'calendar-blank', 'Picked folder'), place('Inkwell', 'pen-nib', 'app.inkwell', { ask: false }),
       place('Fieldnotes', 'binoculars', 'app.fieldnotes', { perm: 'read' }), place('Postmark', 'envelope-simple', 'app.postmark', { deny: deny.concat('accounts.txt') }),
       place('Loom', 'grid-nine', 'Picked folder', { ask: false, del: true }), place('Linux', 'terminal-window', 'Inside File-Bridge', { ask: false, del: true, linux: 1 })
     ],
-    proposals: [
-      { id: 'p1', agent: 'Claude Code on Work laptop', kind: 'edit', path: 'Daybook/launch-plan.txt', before: nodes['Daybook/launch-plan.txt'].c, after: 'Launch on Friday\nSend invites\nBook the room\nOrder 45 name badges\nTest the projector the day before\nAsk Priya to say a few words\n', note: 'You asked to move the launch to Friday and update the numbers', why: ['This place always asks'], at: ago(.1) },
-      { id: 'p2', agent: 'Codex in Linux', kind: 'handover', path: 'Fieldnotes/fieldnotes.sqlite', note: 'To count sightings per month with python', why: ['File-Bridge cannot check this kind of file for private values'], at: ago(.05) }
+    runs: {
+      r1: { id: 'r1', who: 'Claude Code on Work laptop', title: 'Move the launch to Friday', at: at(.14), end: at(.1) },
+      r2: { id: 'r2', who: 'Codex in Linux', title: 'Count sightings per month', at: at(.08), end: at(.05) },
+      c1: { id: 'c1', who: 'Claude', title: 'Chapter two', at: at(5), end: at(4.9), chat: 'c1' }
+    },
+    events: [
+      { id: 'e1', run: 'c1', at: at(5), who: 'Claude', kind: 'read', path: 'Inkwell/Drafts/chapter-02.md', st: 'ok' },
+      { id: 'e2', run: 'r2', at: at(.08), who: 'Codex in Linux', kind: 'read', path: 'Postmark/.env', st: 'stopped', code: 'PATH_EXCLUDED' },
+      { id: 'e3', run: 'r1', at: at(.14), who: 'Claude Code on Work laptop', kind: 'search', path: 'Daybook', text: 'Monday', st: 'ok' },
+      { id: 'p1', run: 'r1', at: at(.1), who: 'Claude Code on Work laptop', kind: 'edit', st: 'wait', path: 'Daybook/launch-plan.txt', before: nodes['Daybook/launch-plan.txt'].c, after: 'Launch on Friday\nSend invites\nBook the room\nOrder 45 name badges\nTest the projector the day before\nAsk Priya to say a few words\n', note: 'You asked to move the launch to Friday and update the numbers', why: ['This place always asks'], add: 3, del: 2 },
+      { id: 'p2', run: 'r2', at: at(.05), who: 'Codex in Linux', kind: 'handover', st: 'wait', path: 'Fieldnotes/fieldnotes.sqlite', note: 'To count sightings per month with python', why: ['File-Bridge cannot check this kind of file for private values'] }
     ],
-    changes: [], log: [
-      { at: ago(5), who: 'Claude', what: 'patch', path: 'Inkwell/Drafts/chapter-02.md', res: 'OK' }, { at: ago(4.8), who: 'Codex in Linux', what: 'inspect', path: 'Postmark/.env', res: 'PATH_EXCLUDED' },
-      { at: ago(3), who: 'Claude Code on Work laptop', what: 'search', path: 'Daybook', res: 'OK' }, { at: ago(.1), who: 'Claude Code on Work laptop', what: 'patch', path: 'Daybook/launch-plan.txt', res: 'ASKED' }
-    ],
+    work: [],
     chats: [
-      { id: 'c1', title: 'Chapter two', at: ago(5), msgs: [{ me: 1, t: 'How does chapter two open?' }, { tools: [{ verb: 'Read', path: 'Inkwell/Drafts/chapter-02.md' }], t: 'It opens after the event: the harbour master arrives and the boat has already left. The tension comes from Marta having written the departure down *before* it happened.\n\nI noticed two typos while reading, “teh” and “wich”. Want me to fix them?' }] },
-      { id: 'c2', title: 'New chat', at: ago(0), msgs: [] }
+      { id: 'c1', title: 'Chapter two', at: at(5), msgs: [{ me: 1, t: 'How does chapter two open?' }, { tools: [{ verb: 'Read', path: 'Inkwell/Drafts/chapter-02.md', tok: 71 }], u: { in: 6420, cached: 0, out: 212, ms: 3900, model: 'opus' }, t: 'It opens after the event: the harbour master arrives and the boat has already left. The tension comes from Marta having written the departure down *before* it happened.\n\nI noticed two typos while reading, “teh” and “wich”. Want me to fix them?' }] },
+      { id: 'c2', title: 'New chat', at: at(0), msgs: [] }
     ],
-    chat: 'c2', mode: 'edits',
-    computers: [{ id: 'k1', name: 'Work laptop', client: 'Claude Code', mode: 'edits', seen: ago(.1) }, { id: 'k2', name: 'Linux on this iPhone', client: 'Codex', mode: 'manual', seen: ago(.05), linux: 1 }],
-    bridge: true, paused: false, pins: ['Inkwell/Drafts', 'Fieldnotes/Walks'], term: [], recent: ['Inkwell/Drafts/chapter-02.md', 'Daybook/launch-plan.txt', 'Loom/src/weave.js'],
-    ui: { tab: 'files', theme: 'auto', view: 'list', dense: false, hidden: false, info: true, side: true, wrap: true, font: 13, autosave: true, agentEyes: false }
+    chat: 'c2', mode: 'edits', model: 'opus', effort: 'medium',
+    computers: [{ id: 'k1', name: 'Work laptop', client: 'Claude Code', mode: 'edits', seen: at(.1) }, { id: 'k2', name: 'Linux on this iPhone', client: 'Codex', mode: 'manual', seen: at(.05), linux: 1 }],
+    bridge: true, paused: false, pins: ['Inkwell/Drafts', 'Fieldnotes/Walks'], term: [], recent: ['Inkwell/Drafts/chapter-02.md', 'Daybook/launch-plan.txt', 'Loom/src/weave.js'], usage: [],
+    // Every setting, with what it starts as. js/settings.js draws them.
+    ui: {
+      tab: 'files', theme: 'auto', accent: 'iris', text: 'm', rows: 'regular', zebra: true,
+      tabs: ['files', 'chat', 'terminal', 'review', '|', 'bridge', 'access', 'prefs'], start: 'last', labels: true,
+      view: 'list', cols: ['size', 'kind', 'changed', 'created', '|', 'opened', 'items', 'by', 'access', 'tags', 'private', 'length', 'ext', 'where'], colw: {}, folders: true, hidden: false, ext: true, dirSize: true, dates: 'ago', open: 'editor', agentEyes: false,
+      views: ['recent', 'starred', 'large', 'dups', 'agents', 'private', 'trash', '|'],
+      marks: true, markUp: true, cWork: 'blue', cWait: 'amber', cFresh: 'green', freshMin: 60,
+      group: 'run', diff: 'unified', hist: true, next: true, face: 0,
+      thinking: false, tokens: true, budget: 20, warn: 80, askOver: 5, newMode: 'manual', newPerm: 'read',
+      swipeR: 'back', swipeL: true, swipeTabs: true, tfont: 13, tcursor: 'bar', wrap: true, font: 13, autosave: true,
+      sides: {}, w: {}
+    }
   };
 })();

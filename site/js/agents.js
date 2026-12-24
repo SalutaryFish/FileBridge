@@ -1,180 +1,200 @@
-// Chat, Review, Bridge, Access and Safety. The agent is scripted, but what it does to the files is real.
-const MODES = { manual: ['Manual', 'Asks before every change'], edits: ['Accept edits', 'Saves edits, asks before new files and moves'], plan: ['Plan', 'Reads only, then writes a plan'], auto: ['Auto', 'Asks only when a rule says so'] };
-const C = { draft: '', attach: [], live: null, skip: {}, note: {}, reviewAll: false };
+// What agents may do: the rules decide, you approve, everything can be taken back. No drawing here.
+const MODES = {
+  manual: ['Manual', 'Asks before every change'],
+  edits: ['Accept edits', 'Saves edits, asks before new files and moves'],
+  plan: ['Plan', 'Reads only, then writes a plan'],
+  auto: ['Auto', 'Asks only when a rule says so'],
+};
 const wait = ms => new Promise(r => setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? Math.min(ms, 60) : ms));
-const chat = () => S.chats.find(c => c.id === S.chat) || S.chats[0];
 
-/** An agent wants a change. The rules decide whether it happens now or waits in Review. */
-function propose(x, mode = S.mode) {
-  const p = x.moves?.[0]?.[0] ?? x.path, paths = x.moves ? x.moves.flat() : [x.path], blocked = paths.map(q => [q, access(q)]).find(([, a]) => !a.ok), pl = placeOf(p);
-  if (S.paused) return { err: 'BRIDGE_PAUSED: File access is paused.' };
-  if (blocked) { log(x.agent, x.kind, blocked[0], 'PATH_EXCLUDED'); return { err: `The rules for ${P.place(blocked[0])} do not let agents reach ${P.rel(blocked[0]) || blocked[0]}: ${blocked[1].text.toLowerCase()}.` }; }
-  if (x.kind !== 'handover' && pl.perm !== 'write') { log(x.agent, x.kind, p, 'READ_ONLY'); return { err: `${pl.name} is read only for agents.` }; }
-  if (x.kind === 'delete' && !pl.del) { log(x.agent, x.kind, p, 'DELETE_OFF'); return { err: `Deleting is turned off for ${pl.name}.` }; }
+/** An agent wants a change. It happens now, waits in Review, or is refused. */
+function propose(x, mode) {
+  const c = S.computers.find(k => x.who === `${k.client} on ${k.name}` || (k.linux && x.who === k.client + ' in Linux'));
+  mode ??= c ? c.mode : S.mode;
+  const p = x.moves?.[0]?.[0] ?? x.path, paths = x.moves ? x.moves.flat() : [x.path], pl = placeOf(p);
+  const stop = (path, code, err) => { log(x.who, x.kind, path, code, x.run); return { err }; };
+  if (S.paused) return stop(p, 'BRIDGE_PAUSED', 'BRIDGE_PAUSED: File access is paused.');
+  const no = paths.find(q => !access(q).ok);
+  if (no) return stop(no, 'PATH_EXCLUDED', `The rules for ${P.place(no)} do not let agents reach ${P.rel(no) || no}: ${access(no).text.toLowerCase()}.`);
+  if (x.kind !== 'handover' && pl.perm !== 'write') return stop(p, 'READ_ONLY', `${pl.name} is read only for agents.`);
+  if (x.kind === 'delete' && !pl.del) return stop(p, 'DELETE_OFF', `Deleting is turned off for ${pl.name}.`);
   if (mode === 'plan') return { plan: true };
   const why = [];
   if (pl.ask && x.kind !== 'handover') why.push('This place always asks'); else if (mode === 'manual') why.push('Manual mode asks for every change');
-  if (x.kind === 'delete') why.push('Deleting always asks'); if (x.kind === 'create' && mode !== 'auto') why.push('This creates a new file'); if (x.kind === 'move' && mode !== 'auto') why.push('This moves or renames something');
-  if (x.moves?.length > 5) why.push('More than 5 files change at once'); if (x.kind === 'handover') why.push(secretsIn(x.path).length ? 'Linux would get passwords or other private values unhidden' : 'File-Bridge cannot check this kind of file for private values');
-  const prop = { ...x, id: uid(), why, at: Date.now() };
-  if (!why.length) { const e = apply(prop); return e ? { err: e } : { done: prop }; }
-  S.proposals.push(prop); log(x.agent, x.kind, p, 'ASKED'); bus('review');
-  return { ask: prop };
+  if (x.kind === 'delete') why.push('Deleting always asks');
+  if (x.kind === 'create' && mode !== 'auto') why.push('This creates a new file');
+  if (x.kind === 'move' && mode !== 'auto') why.push('This moves or renames something');
+  if (x.moves?.length > S.ui.askOver) why.push(`More than ${S.ui.askOver} files change at once`);
+  if (x.kind === 'handover') why.push(secretsIn(x.path).length ? 'Linux would get passwords or other private values unhidden' : 'File-Bridge cannot check this kind of file for private values');
+  const e = tally({ ...x, path: x.path ?? p, why });
+  if (why.length) return { ask: addEvent({ ...e, st: 'wait' }) };
+  const bad = apply(e);
+  return bad ? { err: bad } : { done: addEvent(e) };
 }
-function apply(p, skip = new Set()) {
-  let t;
-  if (p.kind === 'edit') { const n = node(p.path); if (!n) return `${P.name(p.path)} is no longer there.`; if (n.c !== p.before) return `${P.name(p.path)} changed since it was read, so nothing was saved.`; const c = patched(diff(p.before, p.after), skip); t = tx('Edit ' + P.name(p.path), () => write(p.path, c, p.agent), p.agent); }
-  else if (p.kind === 'create') { if (node(p.path)) return `${P.name(p.path)} already exists.`; t = tx('Create ' + P.name(p.path), () => write(p.path, p.after, p.agent), p.agent); }
-  else if (p.kind === 'move') { if (p.moves.some(([a, b]) => !node(a) || node(b))) return 'Something changed since, so nothing was moved.'; t = tx(p.moves.length > 1 ? `Move ${p.moves.length} files` : `Move ${P.name(p.moves[0][0])}`, () => p.moves.forEach(([a, b]) => { mkdirs(P.dir(b)); rekey(a, b); }), p.agent); p.moves.forEach(([a, b]) => moved(a, b)); }
-  else if (p.kind === 'delete') { t = tx('Delete ' + P.name(p.path), () => trash([p.path], p.agent), p.agent); }
-  else if (p.kind === 'handover') { tx('Give Linux ' + P.name(p.path), () => rekey(p.path, free('Linux/' + P.name(p.path)), true), p.agent); }
-  if (t) S.changes.push({ at: t.at, agent: p.agent, kind: p.kind, label: t.label, paths: p.moves ? p.moves.map(m => m[1]) : [p.path], undone: false });
-  log(p.agent, p.kind, p.moves?.[0]?.[1] ?? p.path); persist(); bus('review');
+/** Lines added and removed, kept on the entry so long lists need not work them out. */
+function tally(e) {
+  if (e.kind === 'edit' || e.kind === 'create') [e.add, e.del] = counts(diff(e.kind === 'create' ? '' : e.before, e.after));
+  if (e.kind === 'create') { e.del = 0; e.add = Math.max(0, e.add - (e.after.endsWith('\n') ? 1 : 0)); }
+  return e;
 }
-function approve(ids) {
-  face(ids.length > 1 ? `Approve ${ids.length} changes` : 'Approve', () => {
-    const bad = []; for (const id of ids) { const p = S.proposals.find(x => x.id === id); if (!p) continue; const e = apply(p, new Set(C.skip[id] || [])); if (e) bad.push(e); S.proposals = S.proposals.filter(x => x.id !== id); answer(id, !e); }
-    persist(); bus('review'); say(bad[0] || (ids.length > 1 ? `Saved ${ids.length} changes` : 'Approved and saved'));
+/** Carries out a change. `skip` holds the parts of an edit that were left out. Returns why not, if not. */
+function apply(e, skip) {
+  const n = node(e.path), name = P.name(e.path);
+  if (e.kind === 'edit') {
+    if (!n) return `${name} is no longer there.`;
+    if (n.c !== e.before) return `${name} changed since it was read, so nothing was saved.`;
+    if (skip?.size) { e.after = patched(diff(e.before, e.after), skip); tally(e); }
+    tx('Edit ' + name, () => write(e.path, e.after, e.who), e.who);
+  } else if (e.kind === 'create') {
+    if (n) return `${name} already exists.`;
+    tx('Create ' + name, () => write(e.path, e.after, e.who), e.who);
+  } else if (e.kind === 'move') {
+    if (e.moves.some(([a, b]) => !node(a) || node(b))) return 'Something changed since, so nothing was moved.';
+    tx('Move ' + name, () => e.moves.forEach(([a, b]) => { mkdirs(P.dir(b)); rekey(a, b); }), e.who);
+    e.moves.forEach(([a, b]) => moved(a, b));
+  } else if (e.kind === 'delete') {
+    if (!n) return `${name} is already gone.`;
+    e.gone = clone(n);
+    tx('Delete ' + name, () => put(e.path, null), e.who);
+  } else if (e.kind === 'handover') {
+    if (!n) return `${name} is no longer there.`;
+    tx('Give Linux ' + name, () => rekey(e.path, free('Linux/' + name), true), e.who);
+  }
+  e.st = 'done';
+}
+
+let faceAt = 0;
+/** Face ID, unless it was checked within the time chosen in Settings. */
+function sure(why, then) {
+  if (S.ui.face && Date.now() - faceAt < S.ui.face * 6e4) return then();
+  face(why, () => { faceAt = Date.now(); then(); });
+}
+const SKIP = {}, NOTE = {};
+function approve(ids, then) {
+  sure(ids.length > 1 ? `Approve ${ids.length} changes` : 'Approve', () => {
+    const bad = [], good = [];
+    for (const id of ids) {
+      const e = S.events.find(x => x.id === id && x.st === 'wait');
+      if (!e) continue;
+      const w = apply(e, new Set(SKIP[id] || []));
+      e.at = Date.now();
+      if (w) { bad.push(w); e.st = 'declined'; e.failed = w; } else good.push(e);
+    }
+    S.events.sort((a, b) => a.at - b.at);
+    settled();
+    toast(bad[0] ? bad[0] + (bad.length > 1 ? ` And ${bad.length - 1} more like it.` : '') : good.length > 1 ? `Saved ${good.length} changes` : 'Approved and saved', good.length && { label: 'Undo', fn: () => undoEvents(good) });
+    then?.();
   });
 }
-function answer(id, yes, note) { for (const c of S.chats) for (const m of c.msgs) if (m.prop === id) { m.res = yes ? 'Approved' : 'Declined'; if (note) c.msgs.push({ me: 1, t: note }); } }
+function decline(ids, note) {
+  const l = S.events.filter(e => ids.includes(e.id) && e.st === 'wait');
+  l.forEach(e => { e.st = 'declined'; e.answer = note || undefined; });
+  settled();
+  toast(note ? `Declined. ${short(l[0]?.who)} got your note` : l.length > 1 ? `Declined ${l.length} changes` : 'Declined. Nothing changed', { label: 'Bring back', fn: () => { l.forEach(e => (e.st = 'wait')); settled(); } });
+}
+function settled() { touchEvents(); persist(); bus('review'); }
 
-// ---------- Chat
-const PROMPTS = [['Show me what you can see', 'eye'], ['Fix the typos in chapter two', 'text-aa'], ['Move the launch to Friday everywhere', 'calendar-blank'], ['Tidy up the Fieldnotes photos', 'broom'], ['Where do I mention the harbour master?', 'magnifying-glass'], ['Do any files hold passwords?', 'eye-slash'], ['Write a packing list for the marsh walk', 'file-plus']];
-function drawChat() {
-  const el = $('#v-chat'); if (!el || el.hidden) return; const c = chat(), n = S.places.filter(p => p.perm !== 'off').length;
-  const y = $('#msgs')?.scrollTop, end = !$('#msgs') || y + $('#msgs').clientHeight > $('#msgs').scrollHeight - 80;
-  el.innerHTML = `<aside class="threads"><div class="sh"><b>Chats</b><button class="ib sm" data-act="newchat" aria-label="New chat">${ico('note-pencil')}</button></div>${threads()}</aside>
-    <div class="talk"><header class="top"><button class="ib nar" data-act="threads" aria-label="Chats">${ico('sidebar-simple')}</button><div><b>${esc(c.title)}</b><small>${S.paused ? 'File access is paused' : C.live ? esc(C.live) : plural(n, 'place') + ' open to agents'}</small></div><i class="sp"></i><button class="ib" data-act="newchat" aria-label="New chat">${ico('note-pencil')}</button></header>
-    <div id="msgs">${c.msgs.length ? c.msgs.map(msg).join('') : `<div class="start"><h2>What should we work on?</h2>${PROMPTS.map(([t, i]) => `<button class="card pr" data-act="prompt" data-t="${esc(t)}">${ico(i)} ${esc(t)}</button>`).join('')}<p class="mut">This is a model of the app, so the agent follows a script. What it does to the files here is real, and you can undo it.</p></div>`}${C.live ? `<div class="live"><i class="spin"></i> ${esc(C.live)}</div>` : ''}</div>
-    <div class="composer">${C.attach.length ? `<div class="chips">${C.attach.map(p => `<span class="chip on">${ico(kind(p)[1])} ${esc(P.name(p))}<button data-act="unattach" data-p="${esc(p)}" aria-label="Remove ${esc(P.name(p))}">${ico('x')}</button></span>`).join('')}</div>` : ''}
-      <textarea id="say" rows="1" placeholder="Ask about your files" aria-label="Message">${esc(C.draft)}</textarea><div class="row2"><button class="ib" data-act="attach" aria-label="Add a file">${ico('at')}</button><button class="btn sm" data-act="modemenu">${esc(MODES[S.mode][0])} ${ico('caret-up-down')}</button><i class="sp"></i><button class="send" data-act="send" aria-label="Send" ${C.live ? 'disabled' : ''}>${ico('arrow-up')}</button></div></div></div>`;
-  const m = $('#msgs'); m.scrollTop = end ? m.scrollHeight : y; const s = $('#say'); grow(s);
-  s.oninput = () => { C.draft = s.value; grow(s); }; s.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !touch()) { e.preventDefault(); ACT.send(); } };
+/** Why an entry cannot be undone now, or null. */
+function stuck(e) {
+  if (e.st !== 'done') return 'Nothing to undo';
+  if (e.kind === 'handover') return 'Linux already has its copy';
+  if (e.kind === 'edit' || e.kind === 'create') return !node(e.path) ? `${P.name(e.path)} is no longer there` : node(e.path).c !== e.after ? `${P.name(e.path)} changed again since` : null;
+  if (e.kind === 'move') return e.moves.some(([a, b]) => !node(b) || node(a)) ? 'Some of these files moved again since' : null;
+  if (e.kind === 'delete') return node(e.path) ? `There is a new ${P.name(e.path)}` : e.gone ? null : 'No copy was kept';
+  return 'Nothing to undo';
 }
-const grow = s => { s.style.height = 'auto'; s.style.height = Math.min(140, s.scrollHeight) + 'px'; };
-const threads = () => S.chats.slice().sort((a, b) => b.at - a.at).map(c => `<div class="si ${c.id === S.chat ? 'on' : ''}"><button data-act="chat" data-id="${c.id}"><span>${esc(c.title)}<small>${when(c.at)}</small></span></button>${S.chats.length > 1 ? `<button class="ib sm" data-act="delchat" data-id="${c.id}" aria-label="Delete ${esc(c.title)}">${ico('trash')}</button>` : ''}</div>`).join('');
-function msg(m) {
-  if (m.me) return `<div class="me">${esc(m.t)}${m.files?.length ? `<small>${m.files.map(f => esc(P.name(f))).join(', ')}</small>` : ''}</div>`;
-  const p = m.prop && S.proposals.find(x => x.id === m.prop);
-  return `<div class="bot">${(m.tools || []).map(t => `<button class="tool" ${node(t.path) ? `data-act="open" data-p="${esc(t.path)}"` : 'disabled'}><i class="led ${t.bad ? 'bad' : ''}"></i><b>${esc(t.verb)}</b><span>${esc(t.path || 'places')}</span></button>`).join('')}${m.t ? `<div class="md">${markdown(m.t)}</div>` : ''}${m.files?.length ? `<div class="pick">${m.files.map(f => `<button class="opt" data-act="open" data-p="${esc(f)}" ${node(f) ? '' : 'disabled'}>${icon(node(f) ? f : 'x')}<span>${esc(P.name(f))}</span><em>${esc(P.dir(f))}</em></button>`).join('')}</div>` : ''}${p ? card(p) : m.res ? `<p class="res ${m.res === 'Approved' ? 'ok' : ''}">${ico(m.res === 'Approved' ? 'check-circle' : 'x-circle')} ${m.res}</p>` : ''}</div>`;
-}
-/** The file a sentence is about: one that was attached, one named in it, or the closest name. */
-function about(q) {
-  if (C.sent?.length) return C.sent[0]; const l = live().filter(p => access(p).ok), low = q.toLowerCase().replace(/chapter two/, 'chapter-02').replace(/chapter one/, 'chapter-01');
-  return l.find(p => low.includes(P.name(p).toLowerCase())) || l.find(p => P.stem(p).length > 3 && low.includes(P.stem(p).toLowerCase())) || l.find(p => { const w = P.stem(p).toLowerCase().split(/[^a-z0-9]+/).filter(x => x.length > 3); return w.length && w.every(x => low.includes(x)); });
-}
-async function think(q) {
-  const A = 'Claude', c = chat(), low = q.toLowerCase(), m = { t: '', tools: [] };
-  const use = async (verb, path, status, bad) => { C.live = status; drawChat(); await wait(480); m.tools.push({ verb, path, bad }); log(A, verb.toLowerCase(), path || '', bad || 'OK'); };
-  const change = x => { const r = propose({ agent: A, ...x }); if (r.ask) { m.prop = r.ask.id; return ' Have a look before I save it.'; } return r.err ? '\n\nI could not do it. ' + r.err : r.plan ? '\n\nPlan mode is on, so I changed nothing.' : ' Saved. You can undo it in Review.'; };
-  C.live = 'Thinking'; drawChat(); await wait(500);
-  let k;
-  if (S.paused) m.t = 'File access is paused, so I cannot open anything. You can turn it back on in **Access**, under Safety.';
-  else if (/what (can|do) you see|list (the )?places|show me what/.test(low)) { await use('Read', '', 'Reading'); m.t = 'These places are open to me:\n\n| Place | I can | Files |\n|---|---|---|\n' + S.places.map(p => `| ${p.name} | ${p.perm === 'off' ? 'not open it' : p.perm === 'read' ? 'read' : p.ask ? 'change, if you say yes' : 'read and change'} | ${live().filter(f => P.under(f, p.name) && access(f).ok).length} |`).join('\n'); }
-  else if (/typo|spelling|proof/.test(low)) {
-    const p = about(q) || 'Inkwell/Drafts/chapter-02.md'; await use('Read', p, 'Reading ' + P.name(p)); const fix = { teh: 'the', wich: 'which', recieve: 'receive', adn: 'and', thier: 'their' }; let n = 0;
-    const b = node(p)?.c ?? '', a = b.replace(/\b(teh|wich|recieve|adn|thier)\b/g, w => (n++, fix[w])); m.t = n ? `I found ${plural(n, 'typo')} in ${P.name(p)}.` + change({ kind: 'edit', path: p, before: b, after: a, note: `Fixes ${plural(n, 'typo')}` }) : `I read ${P.name(p)} and found no typos.`;
-  } else if (k = low.match(/(?:replace|change) ["“]?(.+?)["”]? (?:with|to|by) ["“]?(.+?)["”]?(?: in (.+))?$/) || (/launch to friday/.test(low) && [0, 'Monday', 'Friday'])) {
-    const [a, b] = /launch to friday/.test(low) ? ['Monday', 'Friday'] : [q.substr(low.indexOf(k[1]), k[1].length), q.substr(low.lastIndexOf(k[2]), k[2].length)]; await use('Searched', 'Daybook', `Searching for “${a}”`);
-    let hit = grep(makeRe(a, {})).filter(f => access(f.p).ok); if (/launch/.test(low)) hit = hit.filter(f => /launch|invite/.test(f.p)); else if (k[3]) { const p = about(k[3]); hit = hit.filter(f => f.p === p); }
-    for (const f of hit.slice(0, 3)) await use('Read', f.p, 'Reading ' + P.name(f.p));
-    if (!hit.length) m.t = `Nothing I can open mentions “${a}”.`; else { m.t = `“${a}” is in ${plural(hit.length, 'file')}.`; const more = []; hit.slice(0, 6).forEach((f, i) => { const v = node(f.p).c, x = { kind: 'edit', path: f.p, before: v, after: v.replace(makeRe(a, {}), w => w[0] === w[0].toUpperCase() ? b[0].toUpperCase() + b.slice(1) : b), note: `“${a}” becomes “${b}”` }; if (!i) m.t += change(x); else { const r = propose({ agent: A, ...x }); more.push(r.ask ? { prop: r.ask.id } : { t: r.err || 'Saved ' + P.name(f.p) + ' too.' }); } }); m.more = more; }
-  } else if (/tidy|organi[sz]e|sort out|clean up/.test(low)) {
-    const d = /photo/.test(low) ? 'Fieldnotes/Photos' : C.sent?.find(isDir) || Object.keys(S.nodes).filter(isDir).filter(p => p && !inTrash(p) && low.includes(P.name(p).toLowerCase())).sort((a, b) => b.length - a.length)[0] || 'Fieldnotes/Photos';
-    await use('Looked in', d, 'Looking in ' + P.name(d)); const mv = kids(d).filter(p => !isDir(p)).map(p => [p, P.join(P.join(d, kind(p)[0] + 's'), P.name(p))]);
-    m.t = mv.length ? `I would sort ${P.name(d)} by kind:\n\n${[...new Set(mv.map(x => P.name(P.dir(x[1]))))].map(f => `- **${f}**: ${mv.filter(x => P.name(P.dir(x[1])) === f).map(x => P.name(x[0])).join(', ')}`).join('\n')}\n\n` + change({ kind: 'move', path: d, moves: mv, note: 'Sorts the files into folders by kind' }).trim() : `${P.name(d)} is already tidy.`;
-  } else if (/password|private|secret|card number/.test(low)) { await use('Searched', '', 'Searching every place'); const h = live().filter(p => access(p).ok && secretsIn(p).length); m.files = h; m.t = `${plural(h.length, 'file')} I can open ${h.length === 1 ? 'holds' : 'hold'} private values. I only see labels such as ⟨password 1⟩, never the values. Files you blocked do not show up for me at all, so check **Access**, under Safety, for the full list.`; }
-  else if (k = low.match(/(?:where|find|search|which|mention)\b.*?(?:mention|for|about|with|say|the)\s+(.+?)[?.]*$/)) { const w = k[1].replace(/^(the|a|an|my)\s+/, '').replace(/[“”"]/g, ''); await use('Searched', '', `Searching for “${w}”`); const h = grep(makeRe(w, {})).filter(f => access(f.p).ok); m.files = h.slice(0, 6).map(f => f.p); m.t = h.length ? `“${w}” comes up in ${plural(h.length, 'file')}:\n\n${h.slice(0, 4).map(f => `> ${mask(f.hits[0].l).text.trim().slice(0, 140)}\n\n${P.name(f.p)}, line ${f.hits[0].n}`).join('\n\n')}` : `I found nothing about “${w}” in the files I can open.`; }
-  else if (k = low.match(/(?:rename|move) (.+?) (?:to|into) (.+)/)) { const p = about(k[1]); if (!p) m.t = 'I could not tell which file you mean. Add it with @ and ask again.'; else { const raw = q.substr(low.lastIndexOf(k[2]), k[2].length).replace(/[.?!]$/, ''), d = Object.keys(S.nodes).find(x => isDir(x) && P.name(x).toLowerCase() === raw.toLowerCase()), to = d ? P.join(d, P.name(p)) : P.join(P.dir(p), P.ext(raw) ? raw : raw + '.' + P.ext(p)); await use('Looked in', P.dir(p), 'Looking'); m.t = `${P.name(p)} would become ${to}.` + change({ kind: 'move', path: p, moves: [[p, to]], note: 'You asked to ' + q }); } }
-  else if (/delete|remove|get rid/.test(low)) { const p = about(q); if (!p) m.t = 'Which file? Add it with @ and ask again.'; else { await use('Read', p, 'Checking ' + P.name(p)); m.t = `${P.name(p)}, ${fmtSize(size(p))}.` + change({ kind: 'delete', path: p, before: node(p).c, note: 'You asked to delete it' }); } }
-  else if (k = low.match(/(?:write|make|create|draft|start) (?:me )?(?:a |an |the )?(.+)/)) { const w = k[1].replace(/[.?!]$/, ''), title = w[0].toUpperCase() + w.slice(1), pack = /pack|walk|marsh/.test(w); C.live = 'Writing'; drawChat(); await wait(700); const body = pack ? `# ${title}\n\n- [ ] Binoculars, and the cloth for them\n- [ ] Waders: the path past Hide 2 is under water\n- [ ] Tide table for the day\n- [ ] Flask\n- [ ] Notebook and two pencils\n- [ ] Dry socks\n` : `# ${title}\n\n- [ ] First step\n- [ ] Second step\n\n## Notes\n\n`; m.t = `Here is your ${title.toLowerCase()}.` + change({ kind: 'create', path: free('Daybook/' + w.split(' ').slice(0, 5).join('-').replace(/[^a-z0-9-]/g, '') + '.md'), after: body, note: 'You asked for ' + w }); }
-  else if (C.sent?.length || /summar|what.*about|read|explain|how/.test(low)) {
-    const p = about(q); if (!p || isDir(p)) { const d = p && isDir(p) ? p : 'Daybook'; await use('Looked in', d, 'Looking in ' + P.name(d)); m.t = `${P.name(d)} holds ${plural(tree(d).filter(x => !isDir(x)).length, 'file')}, ${fmtSize(size(d))}. The newest is ${P.name(tree(d).filter(x => !isDir(x)).sort((a, b) => node(b).m - node(a).m)[0] || 'nothing')}.`; }
-    else if (!access(p).ok) { await use('Read', p, 'Reading', 'PATH_EXCLUDED'); m.t = `I cannot open ${P.name(p)}. ${access(p).text}.`; }
-    else { await use('Read', p, 'Reading ' + P.name(p)); const t = isText(p) ? mask(node(p).c).text : ''; if (!t) m.t = `${P.name(p)} is ${kind(p)[0].toLowerCase()}, ${fmtSize(size(p))}. I can see its details, but not what is in it.`; else { const hs = outline(p, t).map(x => x[1]), w = (t.match(/\S+/g) || []).length, open = (t.match(/- \[ \]/g) || []).length; m.t = `**${P.name(p)}** has ${plural(w, 'word')}${hs.length ? ` in ${plural(hs.length, 'part')}: ${hs.slice(0, 5).join(', ')}` : ''}.${open ? ` ${plural(open, 'task')} still open.` : ''}\n\n> ${t.split('\n').filter(l => l.trim() && !/^[#|\-`<{]/.test(l)).slice(0, 2).join(' ').slice(0, 220) || t.slice(0, 160)}`; } }
-  } else m.t = 'I am only a model here, so I follow a script. Try one of these:\n\n- Fix the typos in chapter two\n- Replace “Weir House” with “The Boathouse”\n- Rename budget.csv to launch-budget.csv\n- Tidy up Research\n- Where do I mention the ledger?\n- Delete build.sh';
-  const more = m.more || []; delete m.more; C.live = null; const full = m.t; m.t = ''; c.msgs.push(m); c.at = Date.now();
-  const words = full.split(/(?<=\s)/); for (let i = 0; i < words.length; i += 4) { m.t = words.slice(0, i + 4).join(''); if (S.chat === c.id) drawChat(); await wait(28); }
-  m.t = full; more.forEach(x => c.msgs.push(x)); C.sent = null; persist(); bus('review'); drawChat();
-}
-function askAbout(ps) { C.attach = [...new Set([...C.attach, ...ps])].slice(0, 6); if (chat().msgs.length) ACT.newchat(true); showTab('chat'); drawChat(); if (!touch()) $('#say').focus(); }
-
-// ---------- Review
-function card(p) {
-  const verb = { edit: 'Edit', create: 'Create', move: p.moves?.length > 1 ? 'Move files in' : 'Move', delete: 'Delete', handover: 'Hand over' }[p.kind], skip = new Set(C.skip[p.id] || []);
-  const d = p.kind === 'edit' || p.kind === 'create' ? diff(p.kind === 'create' ? '' : mask(p.before).text, mask(p.after).text) : null, [a, b] = d ? counts(d) : [0, 0], h = d ? hunks(d) : 0;
-  return `<article class="card prop"><header><div><h3>${verb} ${esc(P.name(p.path))}</h3><code>${esc(p.path)}</code></div>${d ? `<span class="plus">+${a}</span><span class="minus">−${b}</span>` : ''}</header>${p.note ? `<p>${esc(p.agent)}: ${esc(p.note)}</p>` : ''}
-    <ul class="why">${p.why.map(w => `<li class="${/private|Delet/.test(w) ? 'bad' : ''}">${ico('hand-palm')} ${esc(w)}</li>`).join('')}</ul>
-    ${p.moves ? `<div class="mv">${p.moves.slice(0, 12).map(([x, y]) => `<div><span>${esc(P.name(x))}</span>${ico('arrow-right')}<b>${esc(y.split('/').slice(-2).join('/'))}</b></div>`).join('')}</div>` : d ? diffHTML(d, h > 1 && p.kind === 'edit' ? { skip, pick: p.id } : {}) : `<p class="mut">${p.kind === 'handover' ? `Linux gets its own copy of ${P.name(p.path)}, ${fmtSize(size(p.path))}. The original stays as it is.` : 'It goes to the trash, so you can put it back.'}</p>`}
-    <input class="in" data-note="${p.id}" value="${esc(C.note[p.id] || '')}" placeholder="Say what to do instead (optional)" aria-label="Say what to do instead">
-    <div class="two eq"><button class="btn" data-act="decline" data-id="${p.id}">Decline</button><button class="btn ink" data-act="approve" data-id="${p.id}" ${h && skip.size === h ? 'disabled' : ''}>${ico('scan-smiley')} ${skip.size ? `Approve ${h - skip.size} of ${h}` : p.kind === 'delete' ? 'Delete' : 'Approve'}</button></div></article>`;
-}
-function drawReview() {
-  const el = $('#v-review'); if (!el || el.hidden) return; if (el.contains(document.activeElement) && document.activeElement.matches('input')) return;
-  const w = S.proposals, ch = S.changes.slice().reverse(), last = new Date(Date.now()).toDateString();
-  el.innerHTML = `<header class="top"><div><b>Review</b><small>${w.length ? w.length + ' waiting for you' : 'Nothing is waiting'}</small></div><i class="sp"></i>${w.length > 1 ? `<button class="btn sm ink" data-act="approveall">${ico('scan-smiley')} Approve all ${w.length}</button>` : ''}</header><div class="page two-col"><section>${w.map(p => `<h4 class="from">${ico(/Linux/.test(p.agent) ? 'terminal-window' : /laptop/.test(p.agent) ? 'laptop' : 'chat-circle')} ${esc(p.agent)} is waiting</h4>${card(p)}`).join('') || `<div class="empty">${ico('checks')}<b>All caught up</b><p>Changes that need a yes from you show up here. Try a computer in Bridge to get one.</p><button class="btn" data-act="tab" data-t="bridge">Go to Bridge</button></div>`}</section>
-    <section><h2>Recent changes</h2>${ch.length ? `<div class="card flush">${ch.slice(0, 30).map(c => `<div class="chg ${c.undone ? 'un' : ''}"><button data-act="open" data-p="${esc(c.paths[0])}" ${node(c.paths[0]) ? '' : 'disabled'}><b>${esc(c.label)}</b><small>${esc(c.agent)}, ${when(c.at)}</small></button>${c.undone ? '<span class="mut">Undone</span>' : `<button class="link" data-act="undoone" data-at="${c.at}">Undo</button>`}</div>`).join('')}</div>` : '<p class="mut">Everything an agent changes is listed here, each with its own Undo.</p>'}</section></div>`;
+/** Takes back any of the changes, newest first, as one step that Undo can put back. */
+function undoEvents(list) {
+  const l = list.slice().sort((a, b) => b.at - a.at), ok = [], bad = [];
+  const t = tx(l.length > 1 ? `Undo ${l.length} changes` : 'Undo a change', () => {
+    for (const e of l) {
+      const w = stuck(e);
+      if (w) { bad.push(w); continue; }
+      if (e.kind === 'edit') write(e.path, e.before);
+      else if (e.kind === 'create') put(e.path, null);
+      else if (e.kind === 'move') e.moves.forEach(([a, b]) => { mkdirs(P.dir(a)); rekey(b, a); });
+      else if (e.kind === 'delete') { mkdirs(P.dir(e.path)); put(e.path, e.gone); }
+      e.st = 'undone';
+      ok.push(e);
+    }
+  });
+  t.flip = back => { ok.forEach(e => (e.st = back ? 'done' : 'undone')); settled(); };
+  settled();
+  toast(ok.length ? `Undid ${ok.length > 1 ? ok.length + ' changes' : P.name(ok[0].path)}${bad.length ? `. ${bad.length} could not be: ${bad[0].toLowerCase()}` : ''}` : bad[0] || 'Nothing to undo', ok.length ? { act: 'undo', label: 'Put back' } : null);
 }
 
-// ---------- Bridge
+// ---------- Work that goes on while you look
+/** Marks a file as being worked on for a moment. */
+function busy(who, title, file) {
+  const w = { who, title, file };
+  S.work.push(w); touchEvents(); bus('heat');
+  return () => { S.work = S.work.filter(x => x !== w); touchEvents(); bus('heat'); };
+}
+setInterval(() => {
+  if (!S || S.paused || !S.bridge || document.hidden) return;
+  S.work = S.work.filter(w => w.todo || w.file);
+  const w = S.work.find(x => x.todo);
+  if (!w) return;
+  const p = w.todo.shift(), n = node(p);
+  if (n && isText(p) && access(p).write && !tab(p)?.dirty && !n.c.startsWith(w.line)) {
+    const before = n.c, after = w.line + before;
+    tx('Edit ' + P.name(p), () => write(p, after, w.who), w.who);
+    addEvent(tally({ who: w.who, run: w.run, kind: 'edit', path: p, before, after, st: 'done' }));
+  }
+  w.done++; w.file = w.todo[0];
+  if (!w.todo.length) S.work = S.work.filter(x => x !== w);
+  const c = S.computers.find(k => w.who.endsWith(' on ' + k.name));
+  if (c) c.seen = Date.now();
+  touchEvents(); persist(); bus('heat');
+}, 5000);
+
+// ---------- Things a connected computer can be asked to do in this model
+const swap = (p, a, b, note) => ({ kind: 'edit', path: p, before: node(p)?.c, after: node(p)?.c.replace(a, b), note });
 const ASKS = [
-  { say: 'tick off a task', run: a => { const p = 'Daybook/todo.md', b = node(p)?.c || ''; return propose({ agent: a, kind: 'edit', path: p, before: b, after: b.replace('- [ ] Back up Fieldnotes', '- [x] Back up Fieldnotes'), note: 'The backup finished without errors' }); }, need: () => node('Daybook/todo.md')?.c.includes('- [ ] Back up Fieldnotes') },
-  { say: 'read a blocked file', run: a => { log(a, 'inspect', 'Postmark/.env', 'PATH_EXCLUDED'); return { err: 'It was stopped: the rules for Postmark block .env.' }; }, need: () => true },
-  { say: 'add a repeat option', run: a => { const p = 'Loom/src/weave.js', b = node(p)?.c || ''; return propose({ agent: a, kind: 'edit', path: p, before: b, after: b.replace('A: "#4a41d4", B: "#ada8ff" };', 'A: "#4a41d4", B: "#ada8ff", C: "#f3b64c" };').replace('  // TODO: join', '  // Later: join'), note: 'Adds a third thread colour' }); }, need: () => node('Loom/src/weave.js')?.c.includes('B: "#ada8ff" };') },
-  { say: 'write a summary', run: a => propose({ agent: a, kind: 'create', path: free('Inkwell/Drafts/summary.md'), after: '# The Slow Harbour, in short\n\nMarta records every boat twice. One leaves that never came in, and she had already written it down.\n', note: 'You asked for a two-line summary' }), need: () => true },
-  { say: 'delete old logs', run: a => propose({ agent: a, kind: 'delete', path: 'Postmark/send-log.txt', note: 'All invites went out' }), need: () => !!node('Postmark/send-log.txt') }
+  { t: 'Tick off the backup', x: () => node('Daybook/todo.md')?.c.includes('- [ ] Back up Fieldnotes') && [swap('Daybook/todo.md', '- [ ] Back up Fieldnotes', '- [x] Back up Fieldnotes', 'The backup finished without errors')] },
+  { t: 'Read the mail settings', x: () => [{ kind: 'read', path: 'Postmark/.env' }] },
+  { t: 'A third thread colour', x: () => node('Loom/src/weave.js')?.c.includes('B: "#ada8ff" }') && [swap('Loom/src/weave.js', 'B: "#ada8ff" }', 'B: "#ada8ff", C: "#f3b64c" }', 'Adds a third thread colour')] },
+  { t: 'Finish the spelling in the recipes', x: () => { const l = live().filter(p => p.startsWith('Recipes/') && node(p).c?.includes('untill')).slice(0, 12); return l.length && l.map(p => swap(p, 'untill', 'until', 'One word')); } },
+  { t: 'A summary of the book', x: () => [{ kind: 'create', path: free('Inkwell/Drafts/summary.md'), after: '# The Slow Harbour, in short\n\nMarta records every boat twice. One leaves that never came in, and she had already written it down.\n', note: 'You asked for a two-line summary' }] },
+  { t: 'Remove the woven test files', x: () => { const l = live().filter(p => p.startsWith('Loom/patterns/')); return l.length && l.map(p => ({ kind: 'delete', path: p, note: 'The tests make their own' })); } },
 ];
 let askAt = 0;
-function drawBridge() {
-  const el = $('#v-bridge'); if (!el || el.hidden) return; const acts = S.log.filter(l => l.who !== 'You').slice(-12).reverse();
-  el.innerHTML = `<header class="top"><div><b>Bridge</b><small>${S.bridge ? 'On while File-Bridge stays open' : 'Claude Code and Codex, from your computer'}</small></div></header><div class="page two-col"><section>
-    <div class="card"><div class="pow"><i class="led ${S.bridge ? '' : 'off'}"></i><h3>Bridge is ${S.bridge ? 'on' : 'off'}</h3><i class="sp"></i><button class="btn ${S.bridge ? 'bad' : 'ink'}" data-act="power">${S.bridge ? 'Stop' : 'Start'}</button></div>${S.bridge ? `<div class="addr"><code>192.168.1.20:8765</code><small>Wi-Fi</small></div><div class="addr"><code>100.84.12.7:8765</code><small>VPN</small></div><p class="mut">Keep File-Bridge on screen while an agent works. Wi-Fi traffic is not encrypted, so use a network you trust or a VPN.</p>` : '<p class="mut">Start it to let your computers in.</p>'}</div>
-    ${S.pair ? `<div class="card pairc"><h3>Finish on ${esc(S.pair.name)}</h3><ol><li>Open <code>http://192.168.1.20:8765</code> in its browser</li><li>Type this code there<strong class="code">${S.pair.code}</strong></li><li>Copy the command it shows</li></ol><button class="btn" data-act="paired">Done</button></div>` : ''}
-    ${S.computers.map(c => `<div class="card"><div class="pow">${ico(c.linux ? 'terminal-window' : 'laptop', 'big')}<div><h3>${esc(c.name)}</h3><small>${esc(c.client)}, ${when(c.seen)}</small></div><i class="sp"></i>${c.linux ? '' : `<button class="ib" data-act="unpair" data-id="${c.id}" aria-label="Remove ${esc(c.name)}">${ico('trash')}</button>`}</div><div class="seg txt full">${Object.entries(MODES).map(([k, [t]]) => `<button data-act="cmode" data-id="${c.id}" data-m="${k}" aria-pressed="${c.mode === k}">${t}</button>`).join('')}</div><p class="mut">${MODES[c.mode][1]}</p><button class="btn" data-act="tryit" data-id="${c.id}" ${S.bridge || c.linux ? '' : 'disabled'}>${ico('play')} Let it work on something</button></div>`).join('')}
-    <form class="card form" data-form="pair"><label for="cname">Add a computer</label><div class="two"><input class="in" id="cname" placeholder="Name, like Studio Mac" maxlength="40"><button class="btn ink">${ico('scan-smiley')} Get a code</button></div></form></section>
-    <section><h2>What they did</h2><div class="card flush feed">${acts.map(logRow).join('') || '<p class="mut pad">Nothing yet.</p>'}</div></section></div>`;
+async function letWork(c) {
+  const who = c.linux ? c.client + ' in Linux' : `${c.client} on ${c.name}`;
+  if (S.paused) return toast('Agents are paused', { label: 'Resume', fn: () => pause(false) });
+  if (!S.bridge) return toast('Turn the Bridge on first');
+  let a, l;
+  for (let i = 0; i < ASKS.length && !l; i++) { a = ASKS[askAt++ % ASKS.length]; l = a.x(); }
+  if (!l) return toast('It has done everything this model knows');
+  const run = runFor(who, a.t), out = [];
+  for (const x of l) {
+    c.seen = Date.now();
+    const done = busy(who, a.t, x.path);
+    await wait(l.length > 3 ? 450 : 1100);
+    if (x.kind === 'read') { const ok = access(x.path).ok; log(who, 'read', x.path, ok ? 'OK' : 'PATH_EXCLUDED', run); out.push(ok ? {} : { err: 1 }); } else out.push(propose({ who, run, ...x }));
+    done();
+  }
+  const w = out.filter(o => o.ask).length, d = out.filter(o => o.done), e = out.filter(o => o.err).length;
+  toast(`${c.name}: ${a.t.toLowerCase()}. ${[d.length && `${d.length} saved`, w && `${w} waiting for you`, e && `${e} stopped by your rules`].filter(Boolean).join(', ')}`, { label: 'See it', fn: () => reviewRun(run) });
 }
-const logRow = l => `<div class="lg"><i class="led ${l.res === 'OK' ? '' : l.res === 'ASKED' ? 'wait' : 'bad'}"></i><div><b>${esc(l.what)}</b> <span>${esc(l.path || 'places')}</span><small>${esc(l.who)}, ${when(l.at)}</small></div>${l.res === 'OK' ? '' : `<code>${esc(l.res)}</code>`}</div>`;
-
-// ---------- Access and Safety
-let accessTab = 'places', openPlace = 'Daybook', logShow = 'all';
-function drawAccess() {
-  const el = $('#v-access'); if (!el || el.hidden) return; const f = document.activeElement, id = f && el.contains(f) && f.id, at = f?.selectionStart;
-  el.innerHTML = `<header class="top"><div><b>${accessTab === 'places' ? 'Access' : 'Safety'}</b><small>${accessTab === 'places' ? 'What agents may open, and how' : S.paused ? 'Agents are paused' : 'What they did, and what stays hidden'}</small></div><i class="sp"></i><span class="seg txt"><button data-act="atab" data-t="places" aria-pressed="${accessTab === 'places'}">Places</button><button data-act="atab" data-t="safety" aria-pressed="${accessTab === 'safety'}">Safety</button></span></header>` + (accessTab === 'places' ? placesHTML() : safetyHTML());
-  if (id) { const e = document.getElementById(id); e?.focus(); try { e?.setSelectionRange(at, at); } catch { } }
+function pause(on) {
+  S.paused = on;
+  log('You', on ? 'pause' : 'resume', '');
+  touchEvents(); bus('rules');
+  toast(on ? 'All agents are paused' : 'Agents can work again');
 }
-const sw = (k, on, t, sub) => `<label class="sw"><span>${t}${sub ? `<small>${sub}</small>` : ''}</span><input type="checkbox" role="switch" data-sw="${k}" ${on ? 'checked' : ''}><i></i></label>`;
-function placesHTML() {
-  const t = C.test ?? 'Postmark/accounts.txt', a = node(t) || placeOf(t) ? access(t) : null;
-  return `<div class="page two-col"><section>${S.places.map(p => { const o = openPlace === p.name; return `<div class="card place"><div class="pow"><button class="pn" data-act="oplace" data-n="${esc(p.name)}" aria-expanded="${o}">${ico(p.icon, 'big')}<div><h3>${esc(p.name)}</h3><code>${esc(p.about)}</code></div><i class="sp"></i><em class="${p.perm}">${{ off: 'Off', read: 'Read only', write: 'Read and write' }[p.perm]}</em>${ico(o ? 'caret-up' : 'caret-down')}</button><button class="ib" data-act="go" data-d="${esc(p.name)}" aria-label="Browse ${esc(p.name)}">${ico('folder-open')}</button></div>${o ? `<div class="seg txt full">${[['off', 'Off'], ['read', 'Read only'], ['write', 'Read and write']].map(([k, l]) => `<button data-act="perm" data-n="${esc(p.name)}" data-k="${k}" aria-pressed="${p.perm === k}">${l}</button>`).join('')}</div>${p.perm === 'write' ? sw('ask:' + p.name, p.ask, 'Ask me before every change') + sw('del:' + p.name, p.del, 'Allow deleting') : ''}
-      ${globs(p, 'allow', 'Allowed')}${globs(p, 'deny', 'Blocked, even if allowed above')}<form class="two" data-form="glob" data-n="${esc(p.name)}"><input class="in" id="g-${esc(p.name)}" placeholder="Drafts/** or **/*.txt" aria-label="Pattern" autocapitalize="off" spellcheck="false"><button class="btn sm" value="allow">Allow</button><button class="btn sm bad" value="deny">Block</button></form>` : ''}</div>`; }).join('')}<button class="btn" data-act="addplace">${ico('folder-simple-plus')} Add a place</button></section>
-    <section><div class="card form"><h3>Try the rules on a file</h3><input class="in" id="test" data-test list="testpaths" value="${esc(t)}" aria-label="Path to try" autocapitalize="off" spellcheck="false"><datalist id="testpaths">${live().map(p => `<option value="${esc(p)}">`).join('')}</datalist>${a ? `<p class="acc ${a.ok ? (a.write ? 'w' : 'r') : 'no'}">${ico(a.ok ? (a.write ? 'pencil-simple' : 'eye') : 'shield-slash')} ${esc(a.text)}</p>${a.rule ? `<button class="link" data-act="unrule" data-n="${esc(P.place(t))}" data-r="${esc(a.rule)}">Remove ${esc(a.rule)}</button>` : ''}` : '<p class="mut">No place has that name.</p>'}</div>
-    <div class="card"><h3>What each place holds</h3>${S.places.map(p => { const l = live().filter(f => P.under(f, p.name)), n = l.filter(f => access(f).ok).length; return `<div class="cov"><span>${esc(p.name)}</span><i><b style="width:${l.length ? n / l.length * 100 : 0}%"></b></i><small>${n} of ${l.length} open</small></div>`; }).join('')}</div></section></div>`;
+const setRule = (n, f, text) => { const p = S.places.find(x => x.name === n); f(p); log('You', 'rule', n); S.events.at(-1).text = text; persist(); bus('rules'); };
+/** The four levels a place can have. */
+const LEVELS = { off: ['Off', 'prohibit', 'Agents do not know it is there'], read: ['Read', 'eye', 'Agents can look, never change'], ask: ['Ask', 'hand-palm', 'Every change waits for your yes'], write: ['Edit', 'pencil-simple', 'Agents change files, you can undo'] };
+const levelOf = p => p.perm === 'write' ? (p.ask ? 'ask' : 'write') : p.perm;
+function setLevel(names, k) {
+  const l = S.places.filter(p => names.includes(p.name) && levelOf(p) !== k), rank = Object.keys(LEVELS);
+  if (!l.length) return;
+  const was = l.map(p => [p, p.perm, p.ask]), what = l.length > 1 ? `${l.length} places` : l[0].name;
+  const go = () => {
+    l.forEach(p => { p.perm = k === 'ask' ? 'write' : k; if (k === 'ask' || k === 'write') p.ask = k === 'ask'; log('You', 'rule', p.name); S.events.at(-1).text = LEVELS[k][0]; });
+    persist(); bus('rules');
+    toast(`${what}: ${LEVELS[k][0].toLowerCase()}`, { label: 'Undo', fn: () => { was.forEach(([p, a, b]) => { p.perm = a; p.ask = b; }); persist(); bus('rules'); } });
+  };
+  l.some(p => rank.indexOf(k) > rank.indexOf(levelOf(p))) ? sure(`Let agents do more in ${what}`, go) : go();
 }
-const globs = (p, k, t) => `<h4>${t}</h4>${p[k].map(g => `<div class="glob"><code>${esc(g)}${g === '**' ? ' (everything)' : ''}</code><button class="ib sm" data-act="unglob" data-n="${esc(p.name)}" data-k="${k}" data-g="${esc(g)}" aria-label="Remove ${esc(g)}">${ico('x')}</button></div>`).join('') || '<p class="mut">None</p>'}`;
-function safetyHTML() {
-  const s = live().map(p => [p, secretsIn(p)]).filter(x => x[1].length), l = S.log.slice().reverse().filter(x => logShow === 'all' || (logShow === 'stop' ? !['OK', 'ASKED'].includes(x.res) : ['patch', 'edit', 'create', 'move', 'delete', 'approve'].includes(x.what)));
-  return `<div class="page two-col"><section><div class="card">${sw('pause', S.paused, 'Pause all agents', 'Stops every request at once. Nothing you do yourself is affected.')}</div>
-    <div class="card"><h3>Private values</h3><p class="mut">Agents get a label in place of each one. ${plural(s.reduce((a, x) => a + x[1].length, 0), 'value')} in ${plural(s.length, 'file')}.</p>${s.map(([p, h]) => `<div class="sec"><button class="opt" data-act="seeagent" data-p="${esc(p)}">${icon(p)}<span>${esc(p)}</span></button><div class="chips">${[...new Set(h.map(x => x.k))].map(k => `<span class="lab">⟨${k}⟩ ${h.filter(x => x.k === k).length}</span>`).join('')}${access(p).ok ? '' : `<span class="mut">${ico('shield-slash')} blocked as well</span>`}</div></div>`).join('')}</div>
-    <div class="card"><h3>Look and feel</h3><div class="seg txt full">${[['auto', 'Automatic'], ['light', 'Light'], ['dark', 'Dark']].map(([k, t]) => `<button data-act="theme" data-t="${k}" aria-pressed="${S.ui.theme === k}">${t}</button>`).join('')}</div>${sw('dense', S.ui.dense, 'Tight rows')}${sw('hidden', S.ui.hidden, 'Show hidden files')}<button class="btn bad" data-act="reset">Start the model over</button></div></section>
-    <section><h2>Log <span class="ok">${ico('seal-check')} intact</span></h2><div class="seg txt">${[['all', 'Everything'], ['chg', 'Changes'], ['stop', 'Stopped']].map(([k, t]) => `<button data-act="logshow" data-k="${k}" aria-pressed="${logShow === k}">${t}</button>`).join('')}</div><div class="card flush feed">${l.slice(0, 60).map(logRow).join('') || '<p class="mut pad">Nothing like that yet.</p>'}</div><button class="btn sm" data-act="copylog">${ico('copy')} Copy the log</button></section></div>`;
-}
-const setRule = (n, f) => { const p = S.places.find(x => x.name === n); f(p); persist(); bus('rules'); };
-
-Object.assign(ACT, {
-  prompt: el => { C.draft = el.dataset.t; ACT.send(); }, send: () => { const q = ($('#say')?.value ?? C.draft).trim(); if (!q || C.live) return; const c = chat(); if (!c.msgs.length) c.title = q.length > 34 ? q.slice(0, 32) + '…' : q; C.sent = C.attach.slice(); c.msgs.push({ me: 1, t: q, files: C.attach }); C.attach = []; C.draft = ''; $('#say').value = ''; $('#say').blur?.(); think(q); },
-  newchat: keep => { let c = S.chats.find(x => !x.msgs.length); if (!c) { c = { id: uid(), title: 'New chat', at: Date.now(), msgs: [] }; S.chats.push(c); } c.at = Date.now(); S.chat = c.id; if (keep !== true) C.attach = []; persist(); closePanel(); drawChat(); }, chat: el => { S.chat = el.dataset.id; persist(); closePanel(); drawChat(); }, delchat: el => { S.chats = S.chats.filter(c => c.id !== el.dataset.id); if (S.chat === el.dataset.id) S.chat = S.chats[0].id; persist(); drawChat(); if (PANEL.kind === 'threads') ACT.threads(); },
-  threads: () => panel('threads', 'Chats', `<div>${threads()}</div>`), unattach: el => { C.attach = C.attach.filter(p => p !== el.dataset.p); drawChat(); }, attach: () => palette('', p => { C.attach = [...new Set([...C.attach, p])]; drawChat(); $('#say').focus(); }), modemenu: el => menu(el, Object.entries(MODES).map(([k, [t, s]]) => ({ t, s, on: S.mode === k, f: () => { S.mode = k; persist(); drawChat(); } }))),
-  approve: el => approve([el.dataset.id]), approveall: () => approve(S.proposals.map(p => p.id)), decline: el => { const id = el.dataset.id, p = S.proposals.find(x => x.id === id); S.proposals = S.proposals.filter(x => x.id !== id); answer(id, false, C.note[id]); log('You', 'decline', p.path); persist(); document.activeElement?.blur?.(); bus('review'); toast(C.note[id] ? `Declined. ${p.agent.split(' in ')[0].split(' on ')[0]} got your note` : 'Declined. Nothing changed', { label: 'Bring it back', fn: () => { S.proposals.push(p); bus('review'); } }); },
-  hunk: el => { const s = new Set(C.skip[el.dataset.id] || []), h = +el.dataset.h; s.has(h) ? s.delete(h) : s.add(h); C.skip[el.dataset.id] = [...s]; drawReview(); drawChat(); }, undoone: el => { const e = undoOne(+el.dataset.at); toast(e || 'Undone'); bus('review'); },
-  power: () => { S.bridge = !S.bridge; persist(); drawBridge(); badges(); }, cmode: el => { S.computers.find(c => c.id === el.dataset.id).mode = el.dataset.m; persist(); drawBridge(); }, unpair: el => { const c = S.computers.find(x => x.id === el.dataset.id); S.computers = S.computers.filter(x => x !== c); persist(); drawBridge(); toast(`${c.name} can no longer connect`, { label: 'Keep it', fn: () => { S.computers.push(c); drawBridge(); } }); }, paired: () => { delete S.pair; persist(); drawBridge(); },
-  tryit: async el => { const c = S.computers.find(x => x.id === el.dataset.id), a = c.linux ? c.client + ' in Linux' : `${c.client} on ${c.name}`; if (S.paused) return toast('Agents are paused. Turn that off under Access, Safety'); el.disabled = true; let k; for (let i = 0; i < ASKS.length; i++) { k = ASKS[askAt++ % ASKS.length]; if (k.need()) break; } c.seen = Date.now(); log(a, 'search', 'Daybook'); drawBridge(); await wait(600); const r = k.run(a); drawBridge(); badges(); toast(r.err ? `${c.name} tried to ${k.say}. ${r.err}` : r.ask ? `${c.name} wants to ${k.say}` : `${c.name}: ${k.say}. Saved`, r.ask ? { label: 'Review it', fn: () => showTab('review') } : r.done ? { act: 'undo', label: 'Undo' } : null); },
-  atab: el => { accessTab = el.dataset.t; drawAccess(); }, oplace: el => { openPlace = openPlace === el.dataset.n ? '' : el.dataset.n; drawAccess(); }, perm: el => { const { n, k } = el.dataset, p = S.places.find(x => x.name === n), looser = ['off', 'read', 'write'].indexOf(k) > ['off', 'read', 'write'].indexOf(p.perm), f = () => setRule(n, x => x.perm = k); looser ? face(`Loosen the rules for ${n}`, f) : f(); },
-  unglob: el => { const { n, k, g } = el.dataset, f = () => setRule(n, p => p[k] = p[k].filter(x => x !== g)); k === 'deny' ? face(`Loosen the rules for ${n}`, f) : f(); }, unrule: el => face(`Loosen the rules for ${el.dataset.n}`, () => setRule(el.dataset.n, p => p.deny = p.deny.filter(x => x !== el.dataset.r))), rules: el => { const p = el.dataset.p; accessTab = 'places'; openPlace = P.place(p); C.test = p; closePanel(); showTab('access'); },
-  addplace: () => { panel('place', 'Add a place', '<form class="form" data-form="place"><label for="pname">Name</label><input class="in" id="pname" placeholder="Recipes" maxlength="40"><p class="mut">In the app you pick a folder from Files here. New places start read only.</p><button class="btn ink">Add it</button></form>'); if (!touch()) $('#pname').focus(); },
-  seeagent: el => openFile(el.dataset.p, 'agent'), logshow: el => { logShow = el.dataset.k; drawAccess(); }, copylog: () => copyText(S.log.map(l => [new Date(l.at).toISOString(), l.who, l.what, l.path, l.res].join('\t')).join('\n')), theme: el => { S.ui.theme = el.dataset.t; persist(); look(); drawAccess(); },
-  reset: el => { if (el.dataset.sure) { try { localStorage.removeItem(KEY); } catch { } S = clone(SEED); undoStack = []; redoStack = []; E.tabs = []; E.path = null; F.panes = [newPane('')]; F.on = 0; F.split = false; look(); bus('files'); toast('Everything is back to the start'); } else { el.dataset.sure = 1; el.textContent = 'Tap again to throw away your changes'; } }
-});
-// What an agent on a computer may do follows that computer's own mode.
-{ const base = propose; propose = function (x, mode) { const c = S.computers.find(k => x.agent === `${k.client} on ${k.name}` || (k.linux && x.agent === k.client + ' in Linux')); return base(x, mode ?? (c ? c.mode : S.mode)); }; }

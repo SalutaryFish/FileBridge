@@ -3,15 +3,30 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-24, after adding the file tools and `fb` (0.5.0, build 11, branch `file_access_test`).
+Last updated: 2026-12-24, after redesigning the model in `site/` from the owner's notes (branch `file_access_test`).
 
 ## Status right now
 
-- **`site/` is a clickable model of the app** (2026-12-24, asked for by the owner), private at
-  https://claude.ai/artifact/2vsfzepGTZiSii4AZC7vpv. A mock-up with example files to try ideas on: a
-  Files tab with a full manager and editor, approval of single parts of a change, "what agents see".
-  Nothing in it is in the app yet. It puts Safety inside Access to make room for the Files tab. Plain
-  HTML, CSS and scripts, no build; open `site/index.html` through any local web server.
+- **`site/` is a clickable model of the app**, private at https://claude.ai/artifact/2vsfzepGTZiSii4AZC7vpv.
+  Nothing in it is in the app yet. Plain HTML, CSS and scripts, no build; open `site/index.html` through
+  any local web server. **Redesigned on 2026-12-24 from the owner's notes**, and filled with about 40 places,
+  1,000 files and 350 log entries (`js/bulk.js`) so that designs are judged at real size. What it settles:
+  - **One layout in every tab**: where to look on the left, the list, the thing in front of you on the
+    right. On a phone the sides slide in. A swipe does what the button in that corner does, so nothing
+    is reachable only by swiping (`js/swipe.js`). Swipe right goes back first, then opens the left side.
+  - **Review is the log.** One list of entries (`S.events`); what waits for a yes is on top. Entries are
+    grouped by task, so 60 files are one row. Search looks in changed text too, and takes `in:`, `kind:`,
+    `agent:`, `is:`, `ext:`. A change, a task, or everything since a point can be undone, at any age.
+  - **Bridge** only says who is connected and what each does now. What they did is in Review.
+  - **Access** has four levels per place (Off, Read, Ask, Edit), many places at once, and blocking by
+    tapping a folder in a tree. Safety is gone: its parts are in Access, Review and Settings.
+  - **Files**: the sidebar holds places and folders only. Recent, Largest, Duplicates, Trash and the rest
+    are in the filter bar and work inside the open folder. Columns can be chosen, ordered and resized.
+  - **Colour where agents are busy**: working now, waiting for you, just changed, also on the folders above.
+  - **Chat**: no start screen, chats at the side, usage at the other side, `/` commands, stop, edit, retry.
+  - **Settings** with search: tab order, columns, colours, swipes, limits. On claude.ai `#settings` is
+    reserved, so its tab is called `prefs` in the code.
+  - Undo in Files takes back only the owner's steps. What agents did is undone in Review.
 - **The owner chose tools over mounting places into Linux** (2026-12-24), for control over how data is
   reached. **0.5.0** (branch `file_access_test`, not merged) adds `find`, `search`, `copy`, `move`,
   `mkdir`, more options on `inspect` and `patch`, and `fb get`/`fb put` in Linux. 64 Core tests
@@ -90,7 +105,11 @@ Last updated: 2026-12-24, after adding the file tools and `fb` (0.5.0, build 11,
 
 ## Next steps
 
-1. **Owner: go through the model in `site/`** and say which ideas should become real.
+1. **Owner: go through the redesigned model in `site/`** and say what to build in the app first. Suggested order:
+   Review as the log with tasks, then the two sides with swipes, Files columns and filter bar, Settings, Access.
+   Needed in Core first: a task name for each agent session, and the text before and after kept with each log
+   entry (now in the snapshots). Not checked yet: whether Claude Code's plan limits can be read from Linux; the
+   model shows made-up numbers for them. Cost for API keys can be worked out from each reply's `usage`.
    **And try 0.5.0**, the new tools from Claude Code and `fb` in Linux. Then the second group of tools:
    one approval for a `patch` over several files, `zip`/`.ipa` contents, checksums and file details,
    deleting a folder. Later: pictures and PDFs, editing databases, undo for agents.
@@ -253,6 +272,10 @@ tries to get around iOS. Picked folders work everywhere.
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-24**: `site/` redesigned from the owner's notes: Review as a log grouped by task, two sides with
+  swipes, Settings, activity colours, file columns, usage in Chat. Checked in Chromium at phone, medium and
+  wide size, light and dark, with touch and mouse. Not tried on an iPhone.
 
 - **2026-12-24**: `site/`, a clickable model of the app with a file manager and editor.
 

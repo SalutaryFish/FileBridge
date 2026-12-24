@@ -24,7 +24,8 @@ function openFile(p, mode, line) {
   t.mode = mode && all.includes(mode) ? mode : line ? 'edit' : t.mode && all.includes(t.mode) ? t.mode : all[0] === 'edit' && all.includes('split') && !narrow() ? 'split' : all[0];
   E.path = p;
   S.recent = [p, ...S.recent.filter(x => x !== p)].slice(0, 15); persist();
-  showTab('files'); closeSide(); drawFiles(); drawEditor();
+  S.nodes[p].o = Date.now();
+  closePanel(); if (S.ui.tab !== 'files') showTab('files'); if (narrow()) closeSide(); drawFiles(); drawEditor();
   if (line) goLine(line);
 }
 function closeTab(p, quiet) {
@@ -85,7 +86,7 @@ function saveNow(t = tab()) {
   const c = textOf(t), last = undoStack.at(-1);
   if (!node(t.p) || node(t.p).c === c) { drawStrip(); return false; }
   // A minute of typing is one step to undo.
-  if (last?.edit === t.p && Date.now() - last.from < 60e3) { S.nodes[t.p] = { ...node(t.p), c, m: Date.now() }; last.after[t.p] = S.nodes[t.p]; persist(); drawStrip(); }
+  if (last?.edit === t.p && Date.now() - last.from < 60e3) { S.nodes[t.p] = { ...node(t.p), c, m: Date.now(), by: 'You' }; last.after[t.p] = S.nodes[t.p]; touchFiles(); persist(); drawStrip(); }
   else { const x = tx('Edit ' + P.name(t.p), () => write(t.p, c)); x.edit = t.p; x.from = Date.now(); }
   t.saved = Date.now(); secrets(t); stats();
   return true;
@@ -229,7 +230,7 @@ Object.assign(ACT, {
     const t = tab(), p = t.p, txt = isText(p), ed = t.mode === 'edit' || t.mode === 'split', e = P.ext(p), O = (k, l) => ({ t: l, on: S.ui[k], f: () => { S.ui[k] = !S.ui[k]; persist(); drawEditor(); } });
     menu(el, [txt && { t: 'Outline', i: 'list-dashes', f: outlinePanel }, txt && { t: 'Go to line', i: 'hash', k: '⌃G', f: () => palette(':') }, txt && e === 'json' && { t: 'Tidy up the JSON', i: 'magic-wand', f: () => transform('Tidied', v => JSON.stringify(JSON.parse(v), null, 2) + '\n') }, txt && { t: 'Change the text', i: 'text-aa', f: () => menu(el, [{ h: 'The selection, or the whole file' }, { t: 'Sort lines', f: () => transform('Sorted', v => { const nl = v.endsWith('\n'); return v.replace(/\n$/, '').split('\n').sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).join('\n') + (nl ? '\n' : ''); }) }, { t: 'Remove repeated lines', f: () => transform('Removed repeats', v => [...new Set(v.split('\n'))].join('\n')) }, { t: 'Trim spaces at line ends', f: () => transform('Trimmed', v => v.replace(/[ \t]+$/gm, '')) }, { t: 'CAPITALS', f: () => transform('Changed', v => v.toUpperCase()) }, { t: 'small letters', f: () => transform('Changed', v => v.toLowerCase()) }, { t: 'Put the date in', f: () => tab().doc?.replaceSelection(new Date().toLocaleDateString('sv')) }]) }, '-',
       txt && O('wrap', 'Wrap long lines'), txt && O('autosave', 'Save as I type'), txt && { t: 'Larger text', i: 'plus', f: () => { S.ui.font = Math.min(24, S.ui.font + 1); drawEditor(); persist(); } }, txt && { t: 'Smaller text', i: 'minus', f: () => { S.ui.font = Math.max(10, S.ui.font - 1); drawEditor(); persist(); } }, '-',
-      { t: 'Details', i: 'info', f: () => infoPanel([p]) }, txt && { t: 'Copy all of it', i: 'copy', f: () => copyText(textOf(t)) }, { t: 'Show in its folder', i: 'folder-open', f: () => reveal(p) }, { t: 'Duplicate', i: 'copy-simple', f: () => { duplicate([p]); openFile([...pane().sel][0]); } }, { t: 'Delete', i: 'trash', bad: 1, f: () => { closeTab(p, true); trash([p]); drawFiles(); say(`Moved ${P.name(p)} to the trash`); } }]);
+      { t: 'Details', i: 'info', f: () => infoPanel([p]) }, txt && { t: 'Copy all of it', i: 'copy', f: () => copyText(textOf(t)) }, { t: 'Show in its folder', i: 'folder-open', f: () => reveal(p) }, placeOf(p) && { t: 'What agents did to it', i: 'list-checks', f: () => reviewPath(p) }, { t: 'Duplicate', i: 'copy-simple', f: () => { duplicate([p]); openFile([...pane().sel][0]); } }, { t: 'Delete', i: 'trash', bad: 1, f: () => { closeTab(p, true); trash([p]); drawFiles(); say(`Moved ${P.name(p)} to the trash`); } }]);
   },
   key: el => { const d = tab()?.doc; if (!d) return; const k = el.dataset.k; if (k === 'undo') d.undo(); else if (k === 'redo') d.redo(); else if (k === 'left' || k === 'right') d.cm.execCommand(k === 'left' ? 'goCharLeft' : 'goCharRight'); else if (k === 'line') d.cm.execCommand('duplicateLine'); else if (k === 'tab') d.cm.execCommand('indentMore'); else if (k.includes('|')) { const [a, b] = k.split('|'), s = d.getSelection(); d.replaceSelection(a + s + b); if (!s) { const c = d.getCursor(); d.setCursor({ line: c.line, ch: c.ch - b.length }); } } else d.replaceSelection(k); d.cm.focus(); }
 });
