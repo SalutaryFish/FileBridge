@@ -8,7 +8,7 @@ struct SignInView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !firstRun { PageTitle(title: "Accounts", detail: "Which AI services this app can use") }
+            if !firstRun { PageTitle(title: "Accounts", detail: "What chats on this phone can use") }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if firstRun {
@@ -18,13 +18,27 @@ struct SignInView: View {
                             Text("Claude Code or Codex").font(.title3.weight(.semibold)).foregroundStyle(C.ink)
                             Text("Runs on your computer with the plan you already have. It reaches your files through this phone, and you sign in nowhere new.")
                                 .font(.subheadline).foregroundStyle(C.dim)
-                            Button("Connect a computer") { app.setupDone = true; app.go(.bridge) }.buttonStyle(PrimaryButton())
+                            Button("Connect a computer") { app.setupDone = true; if app.tab != .bridge { app.go(.bridge) } }.buttonStyle(PrimaryButton())
                         }
                         .card(18)
                         Text("Or chat on this phone").font(.headline).foregroundStyle(C.ink).padding(.top, 16)
-                        Text("This needs an API key, or a ChatGPT plan.").font(.subheadline).foregroundStyle(C.dim)
+                        Text("With your Claude or ChatGPT plan, or an API key.").font(.subheadline).foregroundStyle(C.dim)
                     }
-                    ForEach(ProviderID.allCases) { p in
+                    if firstRun {
+                        Button { app.setupDone = true; if app.tab != .chat { app.go(.chat) }; app.settings(.chat) } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Your Claude plan").font(.headline).foregroundStyle(C.ink)
+                                    Text("Runs Claude Code in Linux on this phone").font(.footnote).foregroundStyle(C.faint)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(C.faint)
+                            }
+                            .card()
+                        }
+                        .buttonStyle(.plain)
+                    } else { PlanCard() }
+                    ForEach(ProviderID.withAccounts) { p in
                         AccountCard(provider: p, open: $open)
                     }
                     Label("Keys and sign-ins are kept in this phone's Keychain. They are sent only to the company they belong to.", systemImage: "key.fill")
@@ -37,9 +51,6 @@ struct SignInView: View {
                 Button(app.accounts.isEmpty ? "Skip for now" : "Continue") { app.setupDone = true }
                     .buttonStyle(FirstRunButton(strong: !app.accounts.isEmpty))
                     .padding(16)
-            } else {
-                Button("Back to chat") { app.go(.chat) }
-                    .buttonStyle(QuietButton()).padding(.horizontal, 16).padding(.bottom, 10)
             }
         }
     }
@@ -103,7 +114,7 @@ struct AccountCard: View {
         case .plan(let who): "Connected as \(who)"
         case nil:
             switch provider {
-            case .claude: "Uses an Anthropic API key"
+            case .claude, .claudeCode: "Uses an Anthropic API key"
             case .chatgpt: "Sign in with your ChatGPT plan, or a key"
             case .gemini: "Uses a Google AI Studio key"
             }
@@ -169,15 +180,15 @@ struct AccountCard: View {
     }
     private var how: String {
         switch provider {
-        case .claude: "Anthropic does not let other apps sign in with a Claude Pro or Max plan. A key is billed separately, for what you use."
+        case .claude, .claudeCode: "A key is billed for what you use, apart from a Claude plan. To chat on your plan instead, turn on “Chat with your Claude plan”."
         case .chatgpt: "A key is billed separately from your ChatGPT plan, for what you use."
         case .gemini: "Google does not let other apps use a Google AI plan sign-in. A key works instead, and can be billed for what you use."
         }
     }
-    private var site: String { switch provider { case .claude: "Claude Console"; case .chatgpt: "OpenAI"; case .gemini: "Google AI Studio" } }
+    private var site: String { switch provider { case .claude, .claudeCode: "Claude Console"; case .chatgpt: "OpenAI"; case .gemini: "Google AI Studio" } }
     private var page: String {
         switch provider {
-        case .claude: "https://platform.claude.com/settings/keys"
+        case .claude, .claudeCode: "https://platform.claude.com/settings/keys"
         case .chatgpt: "https://platform.openai.com/api-keys"
         case .gemini: "https://aistudio.google.com/apikey"
         }

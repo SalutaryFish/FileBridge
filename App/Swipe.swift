@@ -53,7 +53,21 @@ struct SidewaysPan: UIViewRepresentable {
             guard window?.rootViewController?.presentedViewController == nil else { return false }
             let at = pan.location(in: window), t = pan.translation(in: window), v = pan.velocity(in: window)
             guard abs(v.x) > abs(v.y) * 1.4 else { return false }
-            return begin(CGPoint(x: at.x - t.x, y: at.y - t.y), v)
+            let start = CGPoint(x: at.x - t.x, y: at.y - t.y)
+            if start.x > 24, scrollsSideways(at: start, towards: v.x) { return false }
+            return begin(start, v)
+        }
+        /// Something under the finger that can still scroll that way goes first, like a row of filters.
+        private func scrollsSideways(at p: CGPoint, towards x: CGFloat) -> Bool {
+            var v = window?.hitTest(p, with: nil)
+            while let here = v {
+                if let s = here as? UIScrollView, s.isScrollEnabled, s.contentSize.width > s.bounds.width + 1 {
+                    let first = -s.adjustedContentInset.left, last = s.contentSize.width + s.adjustedContentInset.right - s.bounds.width
+                    return x > 0 ? s.contentOffset.x > first + 1 : s.contentOffset.x < last - 1
+                }
+                v = here.superview
+            }
+            return false
         }
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             if touch.location(in: window).x < 24 { return true }

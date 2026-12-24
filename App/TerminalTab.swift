@@ -11,7 +11,7 @@ struct TerminalTab: View {
     var body: some View {
         let m = app.linux
         VStack(spacing: 0) {
-            PageTitle(title: "Terminal", detail: detail(m.state))
+            PageTitle(title: "Terminal", detail: detail(m.state), trailing: m.state == .running ? AnyView(tools(m)) : nil)
             switch m.state {
             case .off: if m.crashed { crashed(m) } else { welcome }
             case .unpacking:
@@ -29,8 +29,8 @@ struct TerminalTab: View {
                 TerminalHost(view: m.view)
                     .background(Color(uiColor: m.view.nativeBackgroundColor))
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .padding(.horizontal, 8)
-                tools(m)
+                    .padding(.horizontal, 8).padding(.bottom, 6)
+                    .onAppear { m.setText(app.prefs.v.terminalText) }
             case .stopped(let why):
                 VStack(alignment: .leading, spacing: 14) {
                     Text(why).font(.subheadline).foregroundStyle(C.bad)
@@ -89,32 +89,24 @@ struct TerminalTab: View {
         }
     }
 
+    /// In the title row, so everything below it is terminal.
     private func tools(_ m: LinuxMachine) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 0) {
+            if m.lastLink != nil { IconButton(icon: "safari", label: "Open the last link") { m.openLastLink() } }
+            IconButton(icon: "doc.on.clipboard", label: "Paste") { if let s = UIPasteboard.general.string { m.view.send(txt: s) } }
             Menu {
-                Button("Install Claude Code") { m.type("install-claude\r") }
-                Button("Install Codex") { m.type("install-codex\r") }
-                Divider()
                 Button("Start Claude Code") { m.type("claude\r") }
                 Button("Start Codex") { m.type("codex\r") }
                 Button("Sign in to Codex") { m.type("codex login\r") }
-            } label: { chip("Agents", "sparkles") }
-            Button { m.openLastLink() } label: { chip("Open link", "safari") }
-                .disabled(m.lastLink == nil)
-            Button {
-                if let s = UIPasteboard.general.string { m.view.send(txt: s) }
-            } label: { chip("Paste", "doc.on.clipboard") }
-            Spacer(minLength: 0)
+                Divider()
+                Button("Install Claude Code") { m.type("install-claude\r") }
+                Button("Install Codex") { m.type("install-codex\r") }
+                Divider()
+                Button { app.settings(.text) } label: { Label("Text size", systemImage: "textformat.size") }
+                Button { app.settings(.chat) } label: { Label("Chat with your Claude plan", systemImage: "bubble.left") }
+            } label: { Image(systemName: "ellipsis.circle").font(.system(size: 18, weight: .medium)).foregroundStyle(C.ink).frame(width: 44, height: 44) }
+                .accessibilityLabel("Agents and more")
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-    }
-    private func chip(_ t: String, _ icon: String) -> some View {
-        Label(t, systemImage: icon)
-            .font(.footnote.weight(.medium)).foregroundStyle(C.ink)
-            .padding(.horizontal, 12).frame(height: 34)
-            .background(C.raised, in: Capsule())
     }
 }
 

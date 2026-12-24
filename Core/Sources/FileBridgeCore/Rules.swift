@@ -99,6 +99,16 @@ struct Place: Codable, Identifiable, Hashable, Sendable {
         }
     }
     func isAllowed(_ path: String) -> Bool { allowed.contains { Glob.matches($0, path) } }
+
+    /// Whether one blocking pattern covers a path, by itself or through a folder above it.
+    static func blocks(_ pattern: String, _ path: String) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true)
+        return !parts.isEmpty && (1...parts.count).contains { Glob.matches(pattern, parts[0..<$0].joined(separator: "/"), ignoringCase: true) }
+    }
+    /// The pattern that blocks a path, if one does.
+    func blocker(_ path: String) -> String? { denied.first { Self.blocks($0, path) } }
+    /// A pattern for exactly this path, with the characters that mean something else made harmless.
+    static func exactly(_ path: String) -> String { String(path.map { $0 == "*" ? "?" : $0 }) }
 }
 
 struct GateError: Error, Codable, Hashable, Sendable {

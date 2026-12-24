@@ -32,14 +32,31 @@ struct RootView: View {
                 SignInView(firstRun: true)
             } else {
                 VStack(spacing: 0) {
+                    if app.gateState.paused { PausedBar() }
                     Screens()
                     if let n = app.notice { NoticeBar(text: n) }
+                    if app.moreTabs { MoreTabs() }
                     TabStrip()
                 }
-                if app.drawer > 0 { Drawer() }
             }
         }
         .animation(.easeOut(duration: 0.2), value: app.locked)
+        // The accent is part of every colour, so the screen is drawn anew when it changes.
+        .id(app.prefs.v.accent)
+        .preferredColorScheme(app.prefs.v.theme == .auto ? nil : app.prefs.v.theme == .dark ? .dark : .light)
+    }
+}
+
+/// While agents are paused, every screen says so.
+struct PausedBar: View {
+    @Environment(AppModel.self) private var app
+    var body: some View {
+        HStack {
+            Label("All agents are paused", systemImage: "pause.fill").font(.footnote.weight(.semibold)).foregroundStyle(C.bad)
+            Spacer()
+            Button("Resume") { Task { await app.act { try await $0.setPaused(false); return nil } } }.font(.footnote.weight(.semibold)).foregroundStyle(C.bad)
+        }
+        .padding(.horizontal, 14).frame(height: 36).background(C.badSoft)
     }
 }
 
@@ -73,7 +90,14 @@ struct NoticeBar: View {
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Text(text).font(.footnote).foregroundStyle(C.ink).frame(maxWidth: .infinity, alignment: .leading)
-            Button("Dismiss") { app.notice = nil }.font(.footnote.weight(.semibold)).foregroundStyle(C.accent)
+            if let o = app.offer, o.notice == text { Button(o.title) { o.act() }.font(.footnote.weight(.semibold)).foregroundStyle(C.accent) }
+            Button { app.notice = nil } label: { Image(systemName: "xmark").font(.caption.weight(.bold)).foregroundStyle(C.faint).frame(width: 24, height: 18) }
+                .buttonStyle(.plain).accessibilityLabel("Dismiss")
+        }
+        // It leaves by itself. Long ones stay long enough to read.
+        .task(id: text) {
+            try? await Task.sleep(nanoseconds: UInt64(5 + text.count / 15) * 1_000_000_000)
+            if !Task.isCancelled, app.notice == text { app.notice = nil }
         }
         .padding(12)
         .background(C.raised, in: RoundedRectangle(cornerRadius: 12))
@@ -82,151 +106,83 @@ struct NoticeBar: View {
     }
 }
 
-/// Always on screen, so no panel can trap you in a tab.
+/// Always on screen, so no panel can trap you in a tab. The order is yours (Settings, Tabs).
 struct TabStrip: View {
     @Environment(AppModel.self) private var app
     var body: some View {
+        let more = app.prefs.v.more, inMore = more.contains(app.tab)
         HStack(spacing: 0) {
-            ForEach(AppModel.Tab.allCases, id: \.self) { t in
-                let on = app.tab == t
-                Button { app.go(t) } label: {
-                    VStack(spacing: 3) {
-                        Image(systemName: icon(t)).font(.system(size: 18, weight: on ? .semibold : .regular))
-                            .overlay(alignment: .topTrailing) {
-                                if t == .review, !app.proposals.isEmpty {
-                                    Text("\(app.proposals.count)").font(.system(size: 10, weight: .bold)).foregroundStyle(C.ground)
-                                        .padding(.horizontal, 5).background(C.wait, in: Capsule()).offset(x: 12, y: -6)
-                                }
-                            }
-                        Text(t.rawValue).font(.system(size: 10, weight: .medium))
-                    }
-                    .foregroundStyle(on ? C.accent : C.faint)
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .overlay(alignment: .top) { if t == .bridge, app.serving { Circle().fill(C.ok).frame(width: 6, height: 6).offset(x: 14, y: 5) } }
-                .accessibilityIdentifier("tab-\(t.rawValue)")
-                .accessibilityLabel(t == .review && !app.proposals.isEmpty ? "Review, \(app.proposals.count) waiting" : t.rawValue)
+            ForEach(app.prefs.v.bar, id: \.self) { t in
+                TabButton(title: t.rawValue, icon: t.icon, on: app.tab == t, count: t == .review ? app.proposals.count : 0, dot: t == .bridge && app.serving) { app.go(t) }
+                    .accessibilityIdentifier("tab-\(t.rawValue)")
+            }
+            if !more.isEmpty {
+                TabButton(title: inMore ? app.tab.rawValue : "More", icon: inMore ? app.tab.icon : "ellipsis.circle", on: inMore || app.moreTabs,
+                          count: more.contains(.review) ? app.proposals.count : 0, dot: false) { withAnimation(.nav) { app.moreTabs.toggle() } }
+                    .accessibilityIdentifier("tab-More")
             }
         }
         .background(alignment: .top) { C.side.overlay(alignment: .top) { C.line.frame(height: 1) }.ignoresSafeArea(edges: .bottom) }
     }
-    private func icon(_ t: AppModel.Tab) -> String {
-        switch t {
-        case .chat: "bubble.left.and.text.bubble.right"
-        case .terminal: "terminal"
-        case .bridge: "laptopcomputer.and.iphone"
-        case .review: "checklist"
-        case .access: "folder.badge.gearshape"
-        case .safety: "shield"
+}
+struct TabButton: View {
+    @Environment(AppModel.self) private var app
+    var title: String
+    var icon: String
+    var on: Bool
+    var count: Int
+    var dot: Bool
+    var tap: () -> Void
+    var body: some View {
+        Button(action: tap) {
+            VStack(spacing: 3) {
+                Image(systemName: icon).font(.system(size: app.prefs.v.labels ? 18 : 21, weight: on ? .semibold : .regular)).frame(height: 24)
+                    .overlay(alignment: .topTrailing) {
+                        if count > 0 {
+                            Text("\(count)").font(.system(size: 10, weight: .bold)).foregroundStyle(C.ground)
+                                .padding(.horizontal, 5).background(C.wait, in: Capsule()).offset(x: 14, y: -4)
+                        } else if dot { Circle().fill(C.ok).frame(width: 6, height: 6).offset(x: 5) }
+                    }
+                if app.prefs.v.labels { Text(title).font(.system(size: 10, weight: .medium)).lineLimit(1) }
+            }
+            .foregroundStyle(on ? C.accent : C.faint)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityLabel(count > 0 ? "\(title), \(count) waiting" : title)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
-
-struct Drawer: View {
+/// The tabs that are not in the bar, right above it, with nothing to dismiss.
+struct MoreTabs: View {
     @Environment(AppModel.self) private var app
-    @State private var search = ""
-    @State private var doomed: UUID?
-
-    private var found: [ChatSession] {
-        app.sessions.filter { s in
-            !s.messages.isEmpty && (search.isEmpty || s.title.localizedCaseInsensitiveContains(search)
-                || s.messages.contains { $0.text.localizedCaseInsensitiveContains(search) })
-        }
-    }
-    private func group(_ d: Date) -> String {
-        let c = Calendar.current
-        if c.isDateInToday(d) { return "Today" }
-        if c.isDateInYesterday(d) { return "Yesterday" }
-        return "Earlier"
-    }
-
     var body: some View {
-        ZStack(alignment: .leading) {
-            Color.black.opacity(0.35 * app.drawer).ignoresSafeArea()
-                .onTapGesture { withAnimation(.nav) { app.drawer = 0 } }
-                .accessibilityLabel("Close chats")
-            VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text("Chats").font(.title3.weight(.semibold)).foregroundStyle(C.ink)
-                    Spacer()
-                    IconButton(icon: "square.and.pencil", label: "New chat") { withAnimation(.nav) { app.newChat() } }
-                }
-                .padding(.leading, 16)
-                TextField("Search chats", text: $search)
-                    .font(.subheadline)
-                    .padding(.horizontal, 12)
-                    .frame(height: 40)
-                    .background(C.field, in: RoundedRectangle(cornerRadius: 10))
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(["Today", "Yesterday", "Earlier"], id: \.self) { g in
-                            let list = found.filter { group($0.updated) == g }
-                            if !list.isEmpty {
-                                Text(g).font(.caption.weight(.semibold)).foregroundStyle(C.faint).padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
-                                ForEach(list) { row($0) }
-                            }
-                        }
-                        if found.isEmpty {
-                            Text(search.isEmpty ? "Your chats will be listed here." : "No chat mentions that.")
-                                .font(.subheadline).foregroundStyle(C.faint).padding(16)
-                        }
-                    }
-                }
-                C.line.frame(height: 1)
-                Button {
-                    withAnimation(.nav) { app.go(.accounts) }
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.crop.circle").font(.system(size: 20))
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Accounts").font(.subheadline.weight(.medium)).foregroundStyle(C.ink)
-                            Text(app.accounts.isEmpty ? "None connected" : ProviderID.allCases.filter { app.accounts[$0] != nil }.map(\.title).joined(separator: ", "))
-                                .font(.caption).foregroundStyle(C.faint)
-                        }
-                        Spacer()
-                    }
-                    .padding(16)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+        VStack(spacing: 0) {
+            C.line.frame(height: 1)
+            ForEach(app.prefs.v.more, id: \.self) { t in
+                row(t.rawValue, t.icon, t == .bridge && app.serving ? "On" : t == .access && app.gateState.paused ? "Paused" : "") { app.go(t) }
+                    .accessibilityIdentifier("tab-\(t.rawValue)")
             }
-            .frame(width: 312)
-            .background(C.side.ignoresSafeArea())
-            .offset(x: (app.drawer - 1) * 312)
+            row(app.gateState.paused ? "Resume all agents" : "Pause all agents", app.gateState.paused ? "play" : "pause", "") {
+                let on = !app.gateState.paused
+                app.moreTabs = false
+                Task { await app.act { try await $0.setPaused(on); return nil } }
+            }
         }
+        .background(C.side)
+        .transition(.move(edge: .bottom))
     }
-
-    @ViewBuilder private func row(_ s: ChatSession) -> some View {
-        let run = app.live[s.id]
-        HStack(spacing: 10) {
-            Button { withAnimation(.nav) { app.open(s.id) } } label: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.title).font(.subheadline).foregroundStyle(C.ink).lineLimit(1)
-                    Text(run.map { $0.waiting != nil ? "Waiting for you" : $0.status } ?? (s.model?.title ?? "No model"))
-                        .font(.caption).lineLimit(1)
-                        .foregroundStyle(run == nil ? C.faint : run?.waiting != nil ? C.wait : C.accent)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+    private func row(_ t: String, _ icon: String, _ detail: String, _ tap: @escaping () -> Void) -> some View {
+        Button(action: tap) {
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 17)).foregroundStyle(C.accent).frame(width: 26)
+                Text(t).font(.subheadline.weight(.medium)).foregroundStyle(C.ink)
+                Spacer()
+                Text(detail).font(.footnote).foregroundStyle(C.faint)
             }
-            .buttonStyle(.plain)
-            if doomed == s.id {
-                Button("Delete") { doomed = nil; Task { await app.delete(s.id) } }.font(.caption.weight(.semibold)).foregroundStyle(C.bad)
-                Button("Keep") { doomed = nil }.font(.caption.weight(.semibold)).foregroundStyle(C.dim)
-            } else {
-                Button { doomed = s.id } label: {
-                    Image(systemName: "trash").font(.system(size: 13)).foregroundStyle(C.faint).frame(width: 36, height: 44)
-                }
-                .buttonStyle(.plain).accessibilityLabel("Delete \(s.title)")
-            }
+            .padding(.horizontal, 18).frame(minHeight: 48).contentShape(Rectangle())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 4)
-        .background(s.id == app.currentID ? C.accentSoft : Color.clear, in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 4)
+        .buttonStyle(.plain)
     }
 }

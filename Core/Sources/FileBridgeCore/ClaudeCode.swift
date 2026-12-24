@@ -51,7 +51,7 @@ enum ClaudeCode {
         var effort: Effort
         var instructions: String
         /// A file in Linux that only root can read, so the code in it stays out of the process list.
-        var config: String { "/run/fb-chat-\(key).json" }
+        var config: String { "/root/.fb-chat-\(key).json" }
     }
 
     static func quote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }

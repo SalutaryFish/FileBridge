@@ -154,4 +154,34 @@ final class ReviewTests: XCTestCase {
         let w = try await gate.weigh(place.id, "")
         eq(w.files, 6)
     }
+
+    /// Several places change with one question, and a blocked file can be named by itself.
+    func testPlacesTogether() async throws {
+        var a = place!, b = Place(name: "More", source: .path(files.path + "/notes"), permission: .off)
+        try await gate.savePlace(b)
+        eq(me.asked.count, 0, "a closed place needs no question")
+        a.requireApproval = false; b.permission = .read
+        try await gate.savePlaces([a, b])
+        eq(me.asked.count, 1); yes(me.asked[0].contains("2 places"))
+        var both = await gate.state.places; eq(both.map(\.permission), [.readWrite, .read])
+        me.answer = false
+        b.permission = .readWrite
+        do { try await gate.savePlaces([a, b]); XCTFail("saved without a yes") } catch let e as GateError { eq(e.code, .notConfirmed) }
+        both = await gate.state.places; eq(both[1].permission, .read, "a no changes neither")
+
+        a.denied = [Place.exactly("notes/1.txt")]
+        eq(a.blocker("notes/1.txt"), "notes/1.txt"); none(a.blocker("notes/2.txt"))
+        yes(Place.blocks("notes", "notes/deep/1.txt")); no(Place.blocks("notes", "other/1.txt"))
+        yes(Place.blocks(Place.exactly("odd*name"), "odd*name"))
+    }
+    func testNames() async throws {
+        let found = try await gate.named("3.T", place.id, ""), all = try await gate.paths(place.id)
+        eq(found.map(\.path), ["notes/3.txt"]); eq(all.count, 4)
+    }
+    func testPrice() {
+        var m = ChatMessage(role: .assistant, text: "x", model: ModelInfo(provider: .claude, name: "claude-opus-5-5", title: "Opus", contextSize: nil), usage: Usage(input: 1_000_000, output: 100_000, cached: 500_000))
+        XCTAssertEqual(Price.of(m) ?? 0, 2 + 0.1 + 2, accuracy: 0.001)
+        m.model?.provider = .claudeCode
+        none(Price.of(m), "a plan has no price for each reply")
+    }
 }

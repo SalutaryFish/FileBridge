@@ -2,83 +2,6 @@ import SwiftUI
 import UIKit
 import QuickLook
 
-// Your own look at your places, without switching to the Files app. The agents' rules and masks do
-// not apply here: it is your phone. Links are still never followed, and File-Bridge's own data stays
-// closed (see Gate.browse). Each folder and file is a screen, so a back swipe walks up the folders.
-
-// MARK: - Folders
-
-struct FolderView: View {
-    @Environment(AppModel.self) private var app
-    var place: UUID
-    var path: String
-    @State private var entries: [FileEntry]?
-    @State private var more = false
-    @State private var problem: String?
-
-    private var placeName: String { app.gateState.places.first { $0.id == place }?.name ?? "Place" }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PageTitle(title: path.isEmpty ? placeName : Files.name(path), detail: path.isEmpty ? "Your files" : "\(placeName)/\(path)")
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let problem {
-                        Text(problem).font(.subheadline).foregroundStyle(C.bad)
-                    } else if let entries {
-                        if entries.isEmpty { Text("This folder is empty.").font(.subheadline).foregroundStyle(C.dim) }
-                        else {
-                            LazyVStack(spacing: 0) {
-                                ForEach(entries, id: \.path) { e in
-                                    row(e)
-                                    if e.path != entries.last?.path { C.line.frame(height: 1).padding(.leading, 44) }
-                                }
-                            }
-                            .card(0)
-                        }
-                        if more { Text("Showing the first \(entries.count) items.").font(.footnote).foregroundStyle(C.faint) }
-                    } else {
-                        ProgressView().frame(maxWidth: .infinity).padding(24)
-                    }
-                }
-                .padding(16)
-            }
-        }
-        .task { await load() }
-    }
-
-    private func load() async {
-        do { let r = try await app.browse(place, path); entries = r.entries; more = r.more }
-        catch { problem = AppModel.words(error) }
-    }
-
-    private func row(_ e: FileEntry) -> some View {
-        Button {
-            switch e.kind {
-            case .folder: app.go(.folder(place: place, path: e.path))
-            case .file: app.go(.file(place: place, path: e.path))
-            case .link: app.notice = "\(Files.name(e.path)) is a link. Links are never followed."
-            }
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: Files.icon(e))
-                    .font(.system(size: 17)).foregroundStyle(e.kind == .folder ? C.accent : C.faint)
-                    .frame(width: 22)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Files.name(e.path)).font(.subheadline).foregroundStyle(C.ink).lineLimit(1).truncationMode(.middle)
-                    Text(Files.detail(e)).font(.monoSmall).foregroundStyle(C.faint).lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                if e.kind == .folder { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(C.faint) }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 50)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 // MARK: - Files
 
 struct FileView: View {
@@ -92,6 +15,12 @@ struct FileView: View {
     @State private var table: String?
     @State private var offset = 0
     @State private var finder = TextFinder()
+    @State private var editing = false
+    @State private var text = ""
+    /// What the file held when it was opened. Saving over anything newer is refused.
+    @State private var sha = ""
+    @State private var saved = ""
+    @State private var canEdit = false
 
     enum Shown { case loading, text(String), preview(URL), problem(String) }
     private static let rowsPerPage = 200
@@ -100,25 +29,75 @@ struct FileView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageTitle(title: Files.name(path), detail: info.isEmpty ? path : info, trailing: AnyView(buttons))
+            PageTitle(title: Files.name(path), detail: editing && text != saved ? "Not saved yet" : info.isEmpty ? path : info, warn: editing && text != saved, trailing: AnyView(buttons))
+            if let kept = app.unsaved[key] { lost(kept) }
+            if let h = app.heat(place, path), h.kind != .fresh {
+                HStack(spacing: 8) { HeatMark(heat: h); Text(h.words); Spacer(); if h.kind == .waiting { Button("Review") { app.history { ($0.show, $0.place, $0.path) = (.waiting, place, path) } }.foregroundStyle(C.accent) } }
+                    .font(.footnote.weight(.medium)).foregroundStyle(app.prefs.color(h.kind).color).padding(.horizontal, 14).frame(height: 36).background(app.prefs.color(h.kind).soft)
+            }
             if !tables.isEmpty { tablePicker }
             switch shown {
             case .loading: ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            case .text(let t): TextPane(text: t, finder: finder)
+            case .text(let t):
+                TextPane(text: editing ? text : t, finder: finder, size: app.prefs.v.editorText, edit: editing ? { text = $0 } : nil)
             case .preview(let url): PreviewPane(url: url)
             case .problem(let p):
                 Text(p).font(.subheadline).foregroundStyle(C.bad).padding(16)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
-        .task { await load() }
-        .onDisappear { if let copy { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) } }
+        // Again when an agent changed it, but never under your fingers.
+        .task(id: shows ? app.version : -1) { if case .loading = shown { await load() } else if shows, !editing { await load() } }
+        .onDisappear {
+            if editing { save() }
+            if let copy { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
+        }
+    }
+    private var key: String { AppModel.key(place, path) }
+    private var shows: Bool { app.page.screen == .file(place: place, path: path) }
+
+    // MARK: Editing
+
+    /// Leaving saves too, so going back never costs you anything.
+    private func save(_ then: (() -> Void)? = nil) {
+        guard text != saved else { then?(); return }
+        let new = text, was = sha, app = app, key = key
+        Task {
+            do {
+                sha = try await app.saveText(place, path, new, was: was)
+                saved = new
+                if case .text = shown { shown = .text(new) }
+                then?()
+            } catch {
+                app.unsaved[key] = new
+                app.notice = AppModel.words(error)
+                editing = false
+                await load()
+            }
+        }
+    }
+    private func lost(_ kept: String) -> some View {
+        HStack(spacing: 14) {
+            Text("Your last text was not saved").foregroundStyle(C.wait).lineLimit(1)
+            Spacer()
+            Button("Copy it") { UIPasteboard.general.string = kept; app.unsaved[key] = nil; app.notice = "Copied." }.foregroundStyle(C.accent)
+            Button("Drop it") { app.unsaved[key] = nil }.foregroundStyle(C.dim)
+        }
+        .font(.footnote.weight(.semibold)).padding(.horizontal, 14).frame(height: 40).background(C.waitSoft)
     }
 
     private var buttons: some View {
         HStack(spacing: 0) {
-            if case .text = shown { IconButton(icon: "magnifyingglass", label: "Find") { finder.show() } }
-            if let copy {
+            if editing {
+                IconButton(icon: "arrow.uturn.backward", label: "Undo typing") { finder.view?.undoManager?.undo() }
+                IconButton(icon: "arrow.uturn.forward", label: "Redo typing") { finder.view?.undoManager?.redo() }
+                Button("Done") { save { editing = false } }.font(.subheadline.weight(.semibold)).foregroundStyle(C.accent).frame(minWidth: 56, minHeight: 44)
+            } else if case .text = shown {
+                IconButton(icon: "magnifyingglass", label: "Find") { finder.show() }
+                if canEdit { IconButton(icon: "pencil", label: "Edit") { if case .text(let t) = shown { (text, saved, editing) = (t, t, true) } } }
+            }
+            if !editing { IconButton(icon: "info.circle", label: "Details") { withAnimation(.nav) { app.right = 1 } } }
+            if let copy, !editing {
                 ShareLink(item: copy) {
                     Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .medium)).foregroundStyle(C.ink)
                         .frame(width: 44, height: 44)
@@ -156,12 +135,16 @@ struct FileView: View {
     private func load() async {
         do {
             let (data, stamp) = try await app.look(place, path)
-            info = "\(Int64(stamp.size).formatted(.byteCount(style: .file))), changed \(stamp.modified.formatted(.relative(presentation: .named)))"
+            info = "\(Files.size(stamp.size)), changed \(app.prefs.date(stamp.modified))"
+            if stamp.sha == sha { return }
+            sha = stamp.sha
+            if let copy { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
             copy = try Files.copy(data, named: Files.name(path))
             let format = FileFormat.detect(data)
             switch format {
             case .text, .xmlPlist, .binaryPlist:
                 let text = try Codec.text(data, format)
+                canEdit = text.count <= Self.textLimit
                 shown = .text(text.count > Self.textLimit
                     ? String(text.prefix(Self.textLimit)) + "\n\n(The rest is too long to show here. Share opens the whole file.)"
                     : text)
@@ -192,13 +175,39 @@ struct FileView: View {
 enum Files {
     static func name(_ path: String) -> String { path.split(separator: "/").last.map(String.init) ?? path }
 
-    static func detail(_ e: FileEntry) -> String {
-        let when = e.modified.formatted(date: .abbreviated, time: .shortened)
-        switch e.kind {
-        case .folder: return when
-        case .link: return "link, not followed"
-        case .file: return "\(Int64(e.size).formatted(.byteCount(style: .file)))  \(when)"
+    static func size(_ n: Int) -> String { Int64(n).formatted(.byteCount(style: .file)) }
+    /// The name, with or without its ending.
+    static func title(_ e: FileEntry, _ v: PrefValues) -> String {
+        let n = name(e.path)
+        guard !v.endings, e.kind == .file, !n.hasPrefix(".") else { return n }
+        return (n as NSString).deletingPathExtension
+    }
+    static func kind(_ e: FileEntry) -> String {
+        switch e.kind { case .folder: return "Folder"; case .link: return "Link"; case .file: break }
+        switch icon(e) {
+        case "photo": return "Picture"; case "film": return "Video"; case "waveform": return "Sound"; case "doc.richtext": return "PDF"; case "doc.zipper": return "Archive"
+        case "curlybraces": return "Data"; case "cylinder": return "Database"; case "chevron.left.forwardslash.chevron.right": return "Code"
+        default:
+            let e = (e.path as NSString).pathExtension.lowercased()
+            return ["", "txt", "md", "rtf", "log", "doc", "docx", "pages", "csv"].contains(e) ? "Text" : e.uppercased()
         }
+    }
+    static func sorted(_ l: [FileEntry], _ v: PrefValues) -> [FileEntry] {
+        // The parts to compare are worked out once each, as a folder can hold thousands.
+        let keyed = l.map { (e: $0, name: name($0.path), kind: v.sort == .kind ? kind($0) : "") }
+        return keyed.sorted { a, b in
+            if v.foldersFirst, (a.e.kind == .folder) != (b.e.kind == .folder) { return a.e.kind == .folder }
+            let by: ComparisonResult = switch v.sort {
+            case .name: .orderedSame
+            case .changed: a.e.modified.compare(b.e.modified)
+            case .created: (a.e.created ?? .distantPast).compare(b.e.created ?? .distantPast)
+            case .size: a.e.size < b.e.size ? .orderedAscending : a.e.size > b.e.size ? .orderedDescending : .orderedSame
+            case .kind: a.kind.compare(b.kind)
+            }
+            if by != .orderedSame { return (by == .orderedAscending) != v.down }
+            let n = a.name.localizedStandardCompare(b.name)
+            return v.sort == .name && v.down ? n == .orderedDescending : n == .orderedAscending
+        }.map(\.e)
     }
 
     static func icon(_ e: FileEntry) -> String {
@@ -250,26 +259,43 @@ enum Files {
     func show() { view?.findInteraction?.presentFindNavigator(showingReplace: false) }
 }
 
-/// Plain text, selectable and searchable. UITextView keeps a long file smooth where Text would not.
+/// Plain text, selectable and searchable, and editable when asked. UITextView keeps a long file smooth where Text would not.
 struct TextPane: UIViewRepresentable {
     var text: String
     var finder: TextFinder
+    var size = 12
+    var edit: ((String) -> Void)?
+    func makeCoordinator() -> Typed { Typed() }
     func makeUIView(context: Context) -> UITextView {
         let v = UITextView()
         v.isEditable = false
         v.isFindInteractionEnabled = true
-        v.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
         v.textColor = .label
         v.backgroundColor = .clear
         v.textContainerInset = UIEdgeInsets(top: 10, left: 10, bottom: 30, right: 10)
         v.alwaysBounceVertical = true
         v.dataDetectorTypes = []
+        // Code and settings files must keep the characters that were typed.
+        v.autocorrectionType = .no
+        v.autocapitalizationType = .none
+        v.smartQuotesType = .no
+        v.smartDashesType = .no
+        v.keyboardDismissMode = .interactive
+        v.delegate = context.coordinator
         finder.view = v
         return v
     }
     func updateUIView(_ v: UITextView, context: Context) {
+        context.coordinator.edit = edit
         if v.text != text { v.text = text; v.contentOffset = .zero }
+        if context.coordinator.size != size { context.coordinator.size = size; v.font = .monospacedSystemFont(ofSize: CGFloat(size), weight: .regular) }
+        if v.isEditable != (edit != nil) { v.isEditable = edit != nil; if edit != nil { v.becomeFirstResponder() } else { v.resignFirstResponder() } }
         finder.view = v
+    }
+    final class Typed: NSObject, UITextViewDelegate {
+        var edit: ((String) -> Void)?
+        var size = 0
+        func textViewDidChange(_ v: UITextView) { edit?(v.text) }
     }
 }
 

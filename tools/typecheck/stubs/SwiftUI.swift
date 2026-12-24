@@ -30,7 +30,7 @@ extension App { public static func main() {} }
 // state
 @propertyWrapper public struct State<V> { public init(wrappedValue: V) { fatalError() }; public init(initialValue: V) { fatalError() }; public var wrappedValue: V { get { fatalError() } nonmutating set {} }; public var projectedValue: Binding<V> { fatalError() } }
 extension State where V: ExpressibleByNilLiteral { public init() { fatalError() } }
-@propertyWrapper public struct Binding<V> { public init(get: @escaping @MainActor () -> V, set: @escaping @MainActor (V) -> Void) { }; public var wrappedValue: V { get { fatalError() } nonmutating set {} }; public var projectedValue: Binding<V> { self } }
+@propertyWrapper @dynamicMemberLookup public struct Binding<V> { public init(get: @escaping @MainActor () -> V, set: @escaping @MainActor (V) -> Void) { }; public var wrappedValue: V { get { fatalError() } nonmutating set {} }; public var projectedValue: Binding<V> { self } }
 @propertyWrapper public struct Environment<V> { public init(_ k: KeyPath<EnvironmentValues, V>) {}; public init(_ t: V.Type) where V: AnyObject, V: Observable {}; public var wrappedValue: V { fatalError() } }
 public enum ScenePhase { case background, inactive, active }
 @MainActor public struct OpenURLAction { public func callAsFunction(_ u: URL) {} }
@@ -66,7 +66,7 @@ public enum Edge { case top, leading, bottom, trailing
  public struct Set: OptionSet { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let top = Set(rawValue: 1), leading = Set(rawValue: 2), bottom = Set(rawValue: 4), trailing = Set(rawValue: 8), horizontal = Set(rawValue: 10), vertical = Set(rawValue: 5), all = Set(rawValue: 15) } }
 public struct Axis { public struct Set: OptionSet { public let rawValue: Int8; public init(rawValue: Int8) { self.rawValue = rawValue }; public static let horizontal = Set(rawValue: 1), vertical = Set(rawValue: 2) }; public static let vertical = Axis() , horizontal = Axis() }
 // views
-public struct LocalizedStringKey: ExpressibleByStringInterpolation { public init(stringLiteral v: String) {} }
+public struct LocalizedStringKey: ExpressibleByStringInterpolation { public init(stringLiteral v: String) {}; public init(_ v: String) {} }
 public struct Text: Prim { 
  public init(verbatim: String) {}; public struct DateStyle { public static let timer = DateStyle(), relative = DateStyle() }; public enum TruncationMode { case head, tail, middle }
  public init(_ k: LocalizedStringKey) {}; @_disfavoredOverload public init<S: StringProtocol>(_ s: S) {}; @_disfavoredOverload public init(_ a: AttributedString) {}; public init(_ d: Date, style: DateStyle) {}
@@ -190,7 +190,9 @@ extension View {
 }
 public struct ScrollAnchorRole { public static let alignment = Self() }
 public enum TextAlignment { case leading, center, trailing }
-@MainActor @preconcurrency public protocol UIViewRepresentable: View where Body == Never { associatedtype UIViewType; typealias Context = RepCtx; func makeUIView(context: Context) -> UIViewType; func updateUIView(_ v: UIViewType, context: Context) }
+@MainActor @preconcurrency public protocol UIViewRepresentable: View where Body == Never { associatedtype UIViewType; associatedtype Coordinator = Void; typealias Context = RepCtxFor<Self>; func makeCoordinator() -> Coordinator; func makeUIView(context: Context) -> UIViewType; func updateUIView(_ v: UIViewType, context: Context) }
+extension UIViewRepresentable where Coordinator == Void { public func makeCoordinator() {} }
+@MainActor @preconcurrency public struct RepCtxFor<R: UIViewRepresentable> { public var coordinator: R.Coordinator }
 @MainActor @preconcurrency public protocol UIViewControllerRepresentable: View where Body == Never { associatedtype UIViewControllerType; typealias Context = RepCtx; func makeUIViewController(context: Context) -> UIViewControllerType; func updateUIViewController(_ v: UIViewControllerType, context: Context) }
 extension UIViewRepresentable { public var body: Never { fatalError() } }
 extension UIViewControllerRepresentable { public var body: Never { fatalError() } }

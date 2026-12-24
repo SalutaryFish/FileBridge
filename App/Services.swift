@@ -31,7 +31,19 @@ enum Keychain {
 
 // MARK: - Face ID
 
-struct FaceID: Presence {
+final class FaceID: Presence, @unchecked Sendable {
+    /// How long one check for approving changes may stand for the next ones. Rules and pairing always ask.
+    var minutes: @Sendable () async -> Int = { 0 }
+    private let lock = NSLock()
+    private var last = Date.distantPast
+
+    func confirmChange(_ reason: String) async -> Bool {
+        let wait = Double(await minutes()) * 60, before = lock.withLock { last }
+        if wait > 0, Date().timeIntervalSince(before) < wait { return true }
+        guard await confirm(reason) else { return false }
+        lock.withLock { last = Date() }
+        return true
+    }
     func confirm(_ reason: String) async -> Bool {
         let c = LAContext()
         // Falls back to the passcode. A phone with neither cannot approve anything.
@@ -73,7 +85,7 @@ actor Accounts {
 
     func kinds() -> [ProviderID: Kind] {
         var out: [ProviderID: Kind] = [:]
-        for p in ProviderID.allCases {
+        for p in ProviderID.withAccounts {
             if let d = Keychain.get(name(p)) { out[p] = .key(String(String(decoding: d, as: UTF8.self).suffix(4))) }
         }
         if let t = tokens() { out[.chatgpt] = .plan(t.email ?? "Signed in") }

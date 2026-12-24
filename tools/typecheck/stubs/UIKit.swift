@@ -34,6 +34,16 @@ extension UIColor { public static var label: UIColor { UIColor(red: 0, green: 0,
 @MainActor open class UIScrollView: UIView { public var contentOffset: CGPoint = .zero; public var alwaysBounceVertical = false }
 @MainActor open class UITextView: UIScrollView {
   public var text: String! = ""; public var font: UIFont?; public var textColor: UIColor?
+  public weak var delegate: (any UITextViewDelegate)?; public var autocorrectionType = UITextAutocorrectionType.default; public var autocapitalizationType = UITextAutocapitalizationType.none
+  public var smartQuotesType = UITextSmartQuotesType.default; public var smartDashesType = UITextSmartDashesType.default
   public var isEditable = true; public var isFindInteractionEnabled = false; public var findInteraction: UIFindInteraction? { nil }
   public var textContainerInset = UIEdgeInsets(top: 0, left: 0, bottom: 0, right: 0); public var dataDetectorTypes: UIDataDetectorTypes = []
 }
+public enum UITextAutocorrectionType { case `default`, no, yes }
+public enum UITextAutocapitalizationType { case none, words }
+public enum UITextSmartQuotesType { case `default`, no, yes }
+public enum UITextSmartDashesType { case `default`, no, yes }
+public protocol UITextViewDelegate: AnyObject { @MainActor func textViewDidChange(_ v: UITextView) }
+extension UIScrollView { public enum KeyboardDismissMode { case none, onDrag, interactive }; public var keyboardDismissMode: KeyboardDismissMode { get { .none } set {} } }
+extension UIView { public var undoManager: UndoManager? { nil }; @discardableResult public func becomeFirstResponder() -> Bool { true }; @discardableResult public func resignFirstResponder() -> Bool { true } }
+public class UndoManager { public func undo() {}; public func redo() {} }

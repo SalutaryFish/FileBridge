@@ -1,73 +1,99 @@
 import SwiftUI
 
-/// All screens, stacked. The previous one sits underneath, so a back swipe uncovers it under your finger.
+/// All screens, stacked. What is under the top one shows as it is swiped away.
 ///
-/// Swipe right from the left edge: back, everywhere. Swipe right from the middle: also back, except in
-/// Chat, where it pulls out the chat list. With nowhere to go back to, both open the list.
-/// Swipe along the tab bar: one tab over.
+/// Swipe right: back, or when there is nothing to go back to, the left side. From the very edge it is always back.
+/// Swipe left: the right side. Swipe along the tab bar: one tab over.
 struct Screens: View {
     @Environment(AppModel.self) private var app
     @State private var drag: CGFloat = 0
     @State private var armed = false
     @State private var kind = Kind.none
-    private enum Kind { case none, back, menu, closing, tabs }
-    private let menu: CGFloat = 312
+    private enum Kind { case none, back, left, closeLeft, right, closeRight, tabs }
+    static let leftWidth: CGFloat = 320, rightWidth: CGFloat = 330
 
     var body: some View {
         GeometryReader { geo in
-            let width = geo.size.width
-            let under = drag > 0 ? app.previous?.screen : nil
+            let width = geo.size.width, top = app.page, under = drag > 0 ? app.under : nil
             ZStack(alignment: .leading) {
-                ForEach(app.visited, id: \.self) { s in
-                    let top = s == app.screen
-                    page(s)
+                ForEach(app.pages, id: \.self) { p in
+                    screen(p)
                         .frame(width: width, height: geo.size.height)
                         .background(C.ground)
-                        .overlay { if !top { Color.black.opacity(0.18 * (1 - drag / max(width, 1))).allowsHitTesting(false) } }
-                        .offset(x: top ? drag : s == under ? -width * 0.28 * (1 - drag / max(width, 1)) : 0)
-                        .opacity(top || s == under ? 1 : 0)
-                        .zIndex(top ? 2 : s == under ? 1 : 0)
-                        .allowsHitTesting(top && drag == 0)
-                        .accessibilityHidden(!top)
+                        .overlay { if p != top { Color.black.opacity(0.18 * (1 - drag / max(width, 1))).allowsHitTesting(false) } }
+                        .offset(x: p == top ? drag : p == under ? -width * 0.28 * (1 - drag / max(width, 1)) : 0)
+                        .opacity(p == top || p == under ? 1 : 0)
+                        .zIndex(p == top ? 2 : p == under ? 1 : 0)
+                        .allowsHitTesting(p == top && drag == 0)
+                        .accessibilityHidden(p != top || app.left > 0 || app.right > 0)
                 }
+                if app.left > 0 || app.right > 0 { sides(width) .zIndex(3) }
             }
             .background { SidewaysPan(begin: { begin($0, $1, bottom: geo.frame(in: .global).maxY) }, move: { move($0, width) }, end: { end($0, $1, width) }) }
         }
         .clipped()
         .sensoryFeedback(.impact, trigger: armed) { _, now in now }
-        .accessibilityAction(.escape) { if app.drawer > 0 { app.drawer = 0 } else { app.back() } }
+        .accessibilityAction(.escape) { withAnimation(.nav) { if app.left > 0 || app.right > 0 { (app.left, app.right) = (0, 0) } else { app.back() } } }
     }
 
-    @ViewBuilder private func page(_ s: AppModel.Screen) -> some View {
-        switch s {
-        case .accounts: SignInView(firstRun: false)
-        case .tab(.chat): ChatView()
-        case .tab(.terminal): TerminalTab()
-        case .tab(.bridge): BridgeView()
-        case .tab(.review): ReviewView()
-        case .tab(.access): AccessView()
-        case .tab(.safety): SafetyView()
-        case .folder(let place, let path): FolderView(place: place, path: path)
-        case .file(let place, let path): FileView(place: place, path: path)
+    @ViewBuilder private func screen(_ p: AppModel.Page) -> some View {
+        switch p.screen {
+        case nil:
+            switch p.tab {
+            case .files: PlacesView()
+            case .chat: ChatView()
+            case .terminal: TerminalTab()
+            case .review: ReviewView()
+            case .bridge: BridgeView()
+            case .access: AccessView()
+            case .settings: SettingsView()
+            }
+        case .accounts?: SignInView(firstRun: false)
+        case .folder(let place, let path)?: FolderView(place: place, path: path)
+        case .file(let place, let path)?: FileView(place: place, path: path)
+        case .look(let l, let place, let path)?: LookView(look: l, place: place, path: path)
+        case .change(let id)?: ChangeView(id: id)
+        case .task(let id)?: TaskView(id: id)
+        case .history(let f)?: HistoryView(start: f)
+        case .computer(let id)?: ComputerView(id: id)
+        case .newComputer?: NewComputerView()
+        case .place(let id)?: PlaceView(id: id)
+        case .newPlace?: NewPlaceView()
+        case .setting(let s)?: SettingsPageView(page: s)
+        }
+    }
+
+    /// The two sides. The tab bar stays free, so neither can trap you.
+    private func sides(_ width: CGFloat) -> some View {
+        let l = min(Self.leftWidth, width * 0.86), r = min(Self.rightWidth, width * 0.9)
+        return ZStack(alignment: app.left > 0 ? .leading : .trailing) {
+            Color.black.opacity(0.35 * max(app.left, app.right))
+                .onTapGesture { withAnimation(.nav) { (app.left, app.right) = (0, 0) } }
+                .accessibilityLabel("Close")
+            if app.left > 0 { LeftSide().frame(width: l).background(C.side).offset(x: (app.left - 1) * l) }
+            if app.right > 0 { RightSide().frame(width: r).background(C.side).offset(x: (1 - app.right) * r) }
         }
     }
 
     private func begin(_ start: CGPoint, _ v: CGPoint, bottom: CGFloat) -> Bool {
         guard drag == 0 else { return false } // the last swipe is still settling
-        if app.drawer > 0 { kind = v.x < 0 ? .closing : .none }
-        else if start.y > bottom { kind = .tabs }
-        else if v.x <= 0 { kind = .none }
-        else { kind = app.previous != nil && (start.x < 24 || app.tab != .chat) ? .back : .menu }
+        let prefs = app.prefs.v
+        if app.left > 0 { kind = v.x < 0 ? .closeLeft : .none }
+        else if app.right > 0 { kind = v.x > 0 ? .closeRight : .none }
+        else if start.y > bottom { kind = prefs.swipeTabs ? .tabs : .none }
+        else if v.x < 0 { kind = prefs.swipeLeft && app.hasRight ? .right : .none }
+        else if app.under != nil, start.x < 24 || prefs.swipeRight == .back || !app.hasLeft { kind = .back }
+        else { kind = app.hasLeft ? .left : .none }
         return kind != .none
     }
     private func move(_ x: CGFloat, _ width: CGFloat) {
+        let l = min(Self.leftWidth, width * 0.86), r = min(Self.rightWidth, width * 0.9)
         switch kind {
-        case .menu: app.drawer = min(1, max(0.001, x / menu))
-        case .closing: app.drawer = min(1, max(0.001, 1 + x / menu))
-        case .back:
-            armed = x > width * 0.3
-            // The same screen cannot sit under itself. Going back to another chat only nudges it.
-            drag = max(0, app.previous?.screen == app.screen ? min(x * 0.35, 90) : x)
+        case .left: app.left = min(1, max(0.001, x / l))
+        case .closeLeft: app.left = min(1, max(0.001, 1 + x / l))
+        case .right: app.right = min(1, max(0.001, -x / r))
+        case .closeRight: app.right = min(1, max(0.001, 1 - x / r))
+        case .back: armed = x > width * 0.3; drag = max(0, x)
         case .tabs, .none: break
         }
     }
@@ -78,13 +104,13 @@ struct Screens: View {
         // Where the finger would have come to rest, so a quick flick counts as much as a long drag.
         let rest = x + velocity * 0.15
         switch was {
-        case .menu: withAnimation(.nav) { app.drawer = rest > menu * 0.4 ? 1 : 0 }
-        case .closing: withAnimation(.nav) { app.drawer = rest < -menu * 0.3 ? 0 : 1 }
+        case .left: withAnimation(.nav) { app.left = rest > 110 ? 1 : 0 }
+        case .closeLeft: withAnimation(.nav) { app.left = rest < -90 ? 0 : 1 }
+        case .right: withAnimation(.nav) { app.right = rest < -110 ? 1 : 0 }
+        case .closeRight: withAnimation(.nav) { app.right = rest > 90 ? 0 : 1 }
         case .tabs: if abs(rest) > 60 { app.step(rest < 0 ? 1 : -1) }
         case .back:
-            if rest < width * 0.4 { withAnimation(.nav) { drag = 0 } }
-            else if app.previous?.screen == app.screen { withAnimation(.nav) { app.back(); drag = 0 } }
-            else {
+            if rest < width * 0.4 { withAnimation(.nav) { drag = 0 } } else {
                 withAnimation(.nav) { drag = width } completion: {
                     app.back()
                     drag = 0

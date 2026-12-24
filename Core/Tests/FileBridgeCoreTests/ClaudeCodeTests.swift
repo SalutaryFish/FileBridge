@@ -55,7 +55,7 @@ final class ClaudeCodeTests: XCTestCase {
         eq(PlanLimits(["utilization": .number(0.9), "rateLimitType": "seven_day"])?.week?.used, 0.9); none(PlanLimits(["status": "allowed"]))
     }
     func testCommand() throws {
-        let id = UUID(), a = ClaudeCode.command(.init(key: "k1", session: id, resume: false, model: "opus", effort: .low, instructions: "It's yours", ))
+        let id = UUID(), a = ClaudeCode.command(.init(key: "k1", session: id, resume: false, model: "opus", effort: .low, instructions: "It's yours"))
         yes(a.contains("'--tools' ''")); yes(a.contains("'It'\\''s yours'")); yes(a.contains("'--session-id' '\(id.uuidString.lowercased())'"))
         no(a.contains("bare")); no(a.contains("dangerously"))
         yes(ClaudeCode.command(.init(key: "k1", session: id, resume: true, model: "opus", effort: .low, instructions: "")).contains("'--resume'"))
@@ -67,8 +67,9 @@ final class ClaudeCodeTests: XCTestCase {
     }
     func testPipes() async {
         let p = ChatPipes(), out = await p.open("k")
+        let lines = await p.input("k")!
         let program = Task {
-            for await d in await p.input("k")! { await p.printed("k", Data("got ".utf8) + d) }
+            for await d in lines { await p.printed("k", Data("got ".utf8) + d) }
             await p.ended("k")
         }
         await p.send("k", Data("a".utf8)); await p.send("k", Data("b".utf8)); await p.close("k")

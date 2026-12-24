@@ -186,3 +186,18 @@ enum Tools {
         """
     }
 }
+
+/// What a reply cost, for models whose price is known. Dollars per million tokens, from Anthropic's price list in November 2026.
+enum Price {
+    static func per(_ model: String) -> (input: Double, cached: Double, output: Double)? {
+        for (name, p) in [("fable-5-2", (8.0, 0.2, 40.0)), ("opus-5-5", (4.0, 0.2, 20.0)), ("sonnet-5-5", (2.0, 0.1, 10.0)), ("haiku-5-5", (0.1, 0.01, 0.5)),
+                          ("opus-5", (5.0, 0.5, 25.0)), ("sonnet-5", (2.0, 0.2, 10.0)), ("opus-4", (5.0, 0.5, 25.0)), ("sonnet-4-6", (3.0, 0.3, 15.0)), ("haiku-4-5", (1.0, 0.1, 5.0))]
+        where model.contains(name) { return p }
+        return nil
+    }
+    static func of(_ m: ChatMessage) -> Double? {
+        guard let u = m.usage, let model = m.model, model.provider == .claude, let p = per(model.name) else { return nil }
+        let cached = min(u.cached ?? 0, u.input)
+        return (Double(u.input - cached) * p.input + Double(cached) * p.cached + Double(u.output) * p.output) / 1e6
+    }
+}

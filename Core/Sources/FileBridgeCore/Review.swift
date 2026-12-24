@@ -125,13 +125,15 @@ enum Review {
         var whats: Set<ReviewEntry.What> = []
         var day: Date?
         var task: UUID?
+        /// Everything one chat did, whatever the task.
+        var session: UUID?
         /// Only this file, or what is under this folder.
         var place: UUID?
         var path: String?
         /// Changes whose text has the words in it, found by the gate.
         var textHits: Set<UUID> = []
 
-        var isOn: Bool { !(query.isEmpty && agents.isEmpty && places.isEmpty && whats.isEmpty && day == nil && task == nil && path == nil && place == nil) }
+        var isOn: Bool { !(query.isEmpty && agents.isEmpty && places.isEmpty && whats.isEmpty && day == nil && task == nil && session == nil && path == nil && place == nil) }
         mutating func clear() { let s = show; self = Filter(); show = s }
     }
     /// The words to look for, and `in:`, `agent:`, `kind:`, `is:`, `ext:` and `task:` for the exact ones.
@@ -164,6 +166,7 @@ enum Review {
         if but != "what", !f.whats.isEmpty, !f.whats.contains(e.what) { return false }
         if but != "day", let d = f.day, !calendar.isDate(e.time, inSameDayAs: d) { return false }
         if let t = f.task, e.task != t { return false }
+        if let s = f.session, e.session != s { return false }
         if let p = f.place, e.placeID != p { return false }
         if let p = f.path, !p.isEmpty, e.path != p, !e.path.hasPrefix(p + "/"), e.to.map({ !$0.hasSuffix(p) }) ?? true { return false }
         guard !f.query.isEmpty else { return true }

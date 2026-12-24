@@ -23,6 +23,7 @@ public final class LinuxRuntime: @unchecked Sendable {
   public func makeTerminal(size: LinuxTerminal.Size) throws(LinuxError) -> LinuxTerminal { fatalError() }
   public func mount(_ hostDirectory: URL, at guestPath: String, readOnly: Bool) async throws {}
   public var fileSystem: LinuxFileSystem { LinuxFileSystem() }
+  public func spawn(_ configuration: LinuxProcess.Configuration) async throws -> LinuxProcess { fatalError() }
   public func registerCommand(named name: String, handler: @escaping @Sendable (HostCommandInvocation) async throws -> Int32) async throws {}
 }
 public protocol LinuxClipboard: Sendable {}
@@ -43,9 +44,12 @@ public final class LinuxTerminal: @unchecked Sendable {
 public final class LinuxProcess: @unchecked Sendable {
   public enum Termination: Hashable, Sendable { case exited(Int32); case signaled(Int32) }
   public var termination: Termination { get async { .exited(0) } }
+  public struct Configuration: Sendable {
+    public init(executablePath: String, arguments: [String] = [], environment: [String: String] = [:], workingDirectory: String = "/") {}
+  }
 }
 public final class LinuxPipeWriter: @unchecked Sendable { public func write(_ data: Data) async throws {}; public func close() {} }
-public final class LinuxPipeReader: @unchecked Sendable {}
+public final class LinuxPipeReader: @unchecked Sendable { public func read() async throws -> Data? { nil } }
 public struct HostCommandInvocation: Sendable {
   public let arguments: [String]; public let environment: [String: String]; public let workingDirectory: String
   public let standardInput: LinuxPipeReader; public let standardOutput: LinuxPipeWriter; public let standardError: LinuxPipeWriter
@@ -63,4 +67,7 @@ public final class LinuxRootImageBuilder: @unchecked Sendable {
 public struct LinuxFileSystem: Sendable {
   public func writeFile(_ path: String, contents: Data, permissions: UInt32 = 0o644) async throws {}
   public func removeFile(_ path: String) async throws {}
+  public func contents(of path: String) async throws -> Data { Data() }
+  public struct Info: Sendable {}
+  public func stat(_ path: String) async throws -> Info { Info() }
 }

@@ -216,20 +216,28 @@ actor Gate {
     }
 
     /// Tightening a rule is instant. Loosening one, or opening a new place, needs Face ID.
-    func savePlace(_ p: Place) async throws {
-        guard !p.name.trimmingCharacters(in: .whitespaces).isEmpty else { throw GateError(.badArguments, "Give this place a name.") }
-        if state.places.contains(where: { $0.id != p.id && $0.name.lowercased() == p.name.lowercased() }) {
-            throw GateError(.badArguments, "Another place is already called \(p.name).")
+    func savePlace(_ p: Place) async throws { try await savePlaces([p]) }
+    /// Several at once are asked about once.
+    func savePlaces(_ all: [Place]) async throws {
+        for p in all {
+            guard !p.name.trimmingCharacters(in: .whitespaces).isEmpty else { throw GateError(.badArguments, "Give this place a name.") }
+            if state.places.contains(where: { $0.id != p.id && $0.name.lowercased() == p.name.lowercased() }) {
+                throw GateError(.badArguments, "Another place is already called \(p.name).")
+            }
         }
-        let old = state.places.first { $0.id == p.id }
-        if old.map({ p.isLooser(than: $0) }) ?? (p.permission != .off) {
-            guard await presence.confirm(old == nil ? "Let agents use \(p.name)" : "Loosen the rules for \(p.name)") else {
+        let looser = all.filter { p in state.places.first { $0.id == p.id }.map { p.isLooser(than: $0) } ?? (p.permission != .off) }
+        if let p = looser.first {
+            let new = !state.places.contains { $0.id == p.id }
+            guard await presence.confirm(looser.count > 1 ? "Let agents do more in \(looser.count) places" : new ? "Let agents use \(p.name)" : "Loosen the rules for \(p.name)") else {
                 throw GateError(.notConfirmed, "Not confirmed. Nothing changed.")
             }
         }
-        if let i = state.places.firstIndex(where: { $0.id == p.id }) { state.places[i] = p } else { state.places.append(p) }
-        pending = pending.filter { $0.value.placeID != p.id }
-        state.log.add(session: nil, agent: "You", action: old == nil ? "add place" : "change rules", place: p.name, path: "", result: "OK")
+        for p in all {
+            let old = state.places.firstIndex { $0.id == p.id }
+            if let old { state.places[old] = p } else { state.places.append(p) }
+            pending = pending.filter { $0.value.placeID != p.id }
+            state.log.add(session: nil, agent: "You", action: old == nil ? "add place" : "change rules", place: p.name, path: "", result: "OK")
+        }
         try save()
     }
     func removePlace(_ id: UUID) throws {

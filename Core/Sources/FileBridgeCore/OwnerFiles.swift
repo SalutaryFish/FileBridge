@@ -217,6 +217,21 @@ extension Gate {
         default: return list.map { Found(place: id, entry: $0) }
         }
     }
+    /// Files and folders whose name has this text in it, anywhere under a folder.
+    func named(_ text: String, _ id: UUID, _ path: String, limit: Int = 300) async throws -> [FileEntry] {
+        let (_, files, root) = try home(id, path)
+        defer { root.close() }
+        return await Task.detached(priority: .userInitiated) {
+            let all = (try? files.list(path, depth: 64, limit: 50_000).entries) ?? []
+            return Array(all.filter { ($0.path as NSString).lastPathComponent.localizedCaseInsensitiveContains(text) }.prefix(limit))
+        }.value
+    }
+    /// Every file of a place, to count what a rule covers.
+    func paths(_ id: UUID) async throws -> [String] {
+        let (_, files, root) = try home(id, "")
+        defer { root.close() }
+        return await Task.detached { ((try? files.list("", depth: 64, limit: 30_000).entries) ?? []).filter { $0.kind == .file }.map(\.path) }.value
+    }
     /// Files, and size, of everything under a folder. For its details.
     func weigh(_ id: UUID, _ path: String) async throws -> (files: Int, size: Int, more: Bool) {
         let (_, files, root) = try home(id, path)

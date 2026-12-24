@@ -64,6 +64,8 @@ final class LinuxMachine {
     @ObservationIgnored private let keys = Keys()
     @ObservationIgnored private var filter = TerminalFilter()
     @ObservationIgnored private var runtime: LinuxRuntime?
+    /// Joins the app to Claude Code when a chat runs on it.
+    @ObservationIgnored let pipes = ChatPipes()
     @ObservationIgnored private var terminal: LinuxTerminal?
     @ObservationIgnored private let folder = URL.applicationSupportDirectory.appending(path: "FileBridge")
     /// The disk image and its description. Everything installed in Linux lives in here.
@@ -159,6 +161,18 @@ final class LinuxMachine {
                         await MainActor.run { LinuxMachine.shared?.show(url) }
                         return 0
                     }
+                }
+                // A chat on Claude Code: the app's messages come out of one command, and the answers go into the other.
+                try await runtime.registerCommand(named: "fb-chat-in") { [pipes] call in
+                    guard let key = call.arguments.first, let lines = await pipes.input(key) else { return 2 }
+                    for await d in lines { try await call.standardOutput.write(d) }
+                    return 0
+                }
+                try await runtime.registerCommand(named: "fb-chat-out") { [pipes] call in
+                    guard let key = call.arguments.first else { return 2 }
+                    while let d = try? await call.standardInput.read() { await pipes.printed(key, d) }
+                    await pipes.ended(key)
+                    return 0
                 }
             }
             self.runtime = runtime
@@ -258,6 +272,23 @@ final class LinuxMachine {
     /// iOS stops apps it no longer shows. Pausing Linux first keeps it from being cut off midway.
     func pause() { runtime?.suspend() }
     func resume() { runtime?.resume() }
+
+    // MARK: For chats on Claude Code
+
+    /// Runs a program beside the terminal, without waiting for it.
+    func spawn(_ path: String, _ arguments: [String], _ environment: [String: String]) async throws {
+        guard let runtime else { throw ProviderError(kind: .other, message: "Linux is not running.") }
+        do { _ = try await runtime.spawn(.init(executablePath: path, arguments: arguments, environment: environment, workingDirectory: "/root")) }
+        catch { throw ProviderError(kind: .other, message: "Linux could not start Claude Code. \(error.localizedDescription)") }
+    }
+    func exists(_ path: String) async -> Bool { await (try? runtime?.fileSystem.stat(path)) != nil }
+    func read(_ path: String) async -> Data? { try? await runtime?.fileSystem.contents(of: path) }
+    /// Only root in Linux can read it.
+    func write(_ path: String, _ data: Data) async throws {
+        guard let runtime else { throw ProviderError(kind: .other, message: "Linux is not running.") }
+        try await runtime.fileSystem.writeFile(path, contents: data, permissions: 0o600)
+    }
+    func setText(_ size: Int) { view.font = UIFont.monospacedSystemFont(ofSize: CGFloat(size), weight: .regular) }
 
     /// Types into the terminal, as if on the keyboard.
     func type(_ text: String) { send(Data(text.utf8)) }
