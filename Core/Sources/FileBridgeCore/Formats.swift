@@ -149,6 +149,12 @@ struct Masker: Codable, Hashable, Sendable {
         }
     }
 
+    /// True when there is anything in the text an agent would not be shown.
+    static func hides(_ text: String) -> Bool {
+        var m = Masker()
+        return m.mask(text, file: "").count > 0
+    }
+
     /// Returns the text with private values replaced, and how many were found.
     mutating func mask(_ text: String, file: String) -> (text: String, count: Int) {
         var taken: [(Range<String.Index>, String)] = []

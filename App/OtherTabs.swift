@@ -46,22 +46,27 @@ struct ChangeRow: View {
     @Environment(AppModel.self) private var app
     var change: Snapshot
     /// The place the change was in, while it still exists and the file is there to open.
-    private var place: UUID? {
-        guard change.kind != .delete || change.undone else { return nil }
-        return app.gateState.places.first { $0.id == change.placeID }?.id
+    private var spot: AppModel.Screen? {
+        guard let now = change.now, app.gateState.places.contains(where: { $0.id == now.place }) else { return nil }
+        let folder = change.kind == .folder || (change.batch.map { b in b.items.first?.path != b.to && !b.items.isEmpty } ?? false)
+        return folder ? .folder(place: now.place, path: now.path) : .file(place: now.place, path: now.path)
+    }
+    private var title: String {
+        guard let b = change.batch, change.kind == .copy || change.kind == .move else { return "\(change.kind.verb) \(change.path)" }
+        return "\(change.kind.verb) \(change.path) → \(b.placeID == change.placeID ? "" : b.placeName + "/")\(b.to)"
     }
     var body: some View {
         HStack(spacing: 10) {
-            Button { if let place { app.go(.file(place: place, path: change.path)) } } label: {
+            Button { if let spot { app.go(spot) } } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(change.kind.verb) \(change.path)").font(.subheadline).foregroundStyle(place == nil ? C.ink : C.accent).lineLimit(1).truncationMode(.middle)
+                    Text(title).font(.subheadline).foregroundStyle(spot == nil ? C.ink : C.accent).lineLimit(1).truncationMode(.middle)
                     Text("\(change.agent) in \(change.placeName), \(change.time.formatted(.relative(presentation: .named)))").font(.caption).foregroundStyle(C.faint).lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(place == nil)
+            .disabled(spot == nil)
             if change.undone { Text("Undone").font(.footnote).foregroundStyle(C.faint) } else {
                 Button("Undo") { Task { await app.act { try await $0.undo(change.id) } } }
                     .font(.footnote.weight(.semibold)).foregroundStyle(C.accent).frame(minWidth: 44, minHeight: 44)

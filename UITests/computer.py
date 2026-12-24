@@ -38,6 +38,8 @@ server = http.server.ThreadingHTTPServer(("127.0.0.1", 9999), H)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 wait("linux-places", 1500)
 assert "files" in open(f"{D}/linux-places").read(), "Linux could not list the places"
+wait("linux-fb", 300)
+assert "Launch on Friday" in open(f"{D}/linux-fb").read(), "fb get did not bring the file"
 wait("linux-claude", 900)
 assert "Claude Code" in open(f"{D}/linux-claude").read(), "Claude Code did not run"
 print("LINUX OK")

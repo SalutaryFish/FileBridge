@@ -34,6 +34,8 @@ unmodified, from the packages Anthropic and OpenAI publish on npm.
   the app's browser.
 - No folder of the app or the phone is mounted into Linux. Linux keeps everything in one disk image
   in the app's own folder.
+- Files cross over only as copies, through File-Bridge's rules and log, with the `fb` command. A
+  file that holds private values, or cannot be checked for them, needs Face ID.
 - Linux cannot reach the phone's pairing services (`blocksDevicePairing`).
 
 ## Before 0.4

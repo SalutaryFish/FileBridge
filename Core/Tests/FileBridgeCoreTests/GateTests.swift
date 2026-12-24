@@ -167,7 +167,7 @@ final class GateTests: XCTestCase {
         yes(get("notes/id.txt")!.contains("X1234567") && get("notes/id.txt")!.contains("Alex"))
         // Writing one back always asks, and never shows the value.
         let p = try need(asked(await call("patch", edit("notes/id.txt", "Passport number: ⟨passport number 1⟩", "ID: ⟨passport number 1⟩"))))
-        eq(p.reasons, [.privateValue])
+        eq(p.reasons, [.privateValue, .unhides])
         no(Diff.plain(p.diff).contains("X1234567"))
         _ = try await gate.approve(p.id)
         yes(get("notes/id.txt")!.contains("ID: X1234567"))
@@ -256,7 +256,7 @@ final class GateTests: XCTestCase {
         eq(asked(await call("patch", ["place": "Notes", "path": "f9.txt", "content": "x"]))?.reasons, [.manyFiles])
         await gate.beginRun(s)
         none(asked(await call("patch", ["place": "Notes", "path": "f9.txt", "content": "x"])))
-        eq(code(await call("patch", ["place": "Notes", "path": "f9.txt", "content": "y"])), .editMismatch)
+        eq(code(await call("patch", ["place": "Notes", "path": "f9.txt", "content": "y"])), .exists)
     }
 
     func testDeleteAndRestore() async throws {

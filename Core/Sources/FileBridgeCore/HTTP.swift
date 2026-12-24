@@ -10,6 +10,19 @@ struct HTTPRequest: Sendable {
     var path: String
     var headers: [String: String] // names in lower case
     var body: Data
+    var query: [String: String] = [:]
+
+    /// "a=1&b=x%20y" as names and values.
+    static func query(_ s: Substring) -> [String: String] {
+        var out: [String: String] = [:]
+        for pair in s.split(separator: "&") {
+            let kv = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false).map {
+                $0.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? ""
+            }
+            out[kv[0]] = kv.count > 1 ? kv[1] : ""
+        }
+        return out
+    }
 }
 
 struct HTTPResponse: Sendable {
@@ -40,6 +53,8 @@ struct HTTPParser {
     private var buffer = Data()
     private var head: HTTPRequest?
     var limit = 8_000_000
+    /// For Linux inside the app, which sends whole files. Room for the largest upload and its wrapping.
+    static let localLimit = 104_000_000
 
     /// Nil until the whole request is here.
     mutating func push(_ d: Data) throws -> HTTPRequest? {
@@ -62,7 +77,9 @@ struct HTTPParser {
                 h[k] = l[l.index(after: c)...].trimmingCharacters(in: .whitespaces)
             }
             if h["content-length"] != nil, h["transfer-encoding"] != nil { throw Bad(status: 400) }
-            head = HTTPRequest(method: String(first[0]), path: String(first[1].split(separator: "?")[0]), headers: h, body: Data())
+            let target = first[1].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+            head = HTTPRequest(method: String(first[0]), path: String(target[0]), headers: h, body: Data(),
+                               query: target.count > 1 ? HTTPRequest.query(target[1]) : [:])
             buffer = Data(buffer[end.upperBound...])
         }
         guard var r = head else { return nil }

@@ -3,10 +3,23 @@
 Read this first when you pick the project up. Update it at the end of every working session:
 the Status and Next steps sections, plus one line in the Log. Newest entries go at the top.
 
-Last updated: 2026-12-19, after merging the switch to SwiptermKit (0.4.0, build 10) into `main`.
+Last updated: 2026-12-24, after adding the file tools and `fb` (0.5.0, build 11, branch `file_access_test`).
 
 ## Status right now
 
+- **The owner chose tools over mounting places into Linux** (2026-12-24), for control over how data is
+  reached. **0.5.0** (branch `file_access_test`, not merged) adds `find`, `search`, `copy`, `move`,
+  `mkdir`, more options on `inspect` and `patch`, and `fb get`/`fb put` in Linux. 64 Core tests
+  pass, including the real `fb` script under BusyBox. Not yet tried on the iPhone. How it works:
+  - A copy, move, new folder or upload is a `Plan` (`FileChanges.swift`), worked out to ask and again at
+    approval. If the two differ, nothing happens. One `Batch` in the snapshot undoes all of it.
+  - Moving a folder is refused if anything in it is blocked by the rules, or if it holds File-Bridge's
+    own data: rules go by path, so a move would carry it out from under them.
+  - Files go to Linux as they are (`HandOver.swift`). The owner agreed: one with private values needs
+    Face ID. Files that cannot be checked (binary, or over 4 MB) ask too. `/files` answers only the
+    local listener, never Wi-Fi.
+  - Also fixed: blocking a folder by name now blocks what is in it; editing away the words that make a
+    value private asks first; files over 20 MB could not be saved, deleted or restored.
 - **Linux runs on SwiptermKit since 0.4.0, merged into `main`.** The owner ran `bench/` on the
   phone: Swipterm's engine was 4.7x faster overall than iSH-arm64, and 7 to 60x faster at files,
   processes and threads (`bench/results/`); they also prefer its terminal. In the Walk (iOS
@@ -71,7 +84,10 @@ Last updated: 2026-12-19, after merging the switch to SwiptermKit (0.4.0, build 
 
 ## Next steps
 
-1. **JIT, opt-in through StikDebug** (closes the compute gap, about 4x): when StikDebug starts the app
+1. **Owner: try 0.5.0**, the new tools from Claude Code and `fb` in Linux. Then the second group of tools:
+   one approval for a `patch` over several files, `zip`/`.ipa` contents, checksums and file details,
+   deleting a folder. Later: pictures and PDFs, editing databases, undo for agents.
+2. **JIT, opt-in through StikDebug** (the owner put this off on 2026-12-24; closes the compute gap, about 4x): when StikDebug starts the app
    with `universal.js`, call `LinuxRuntime.prepareJIT()` before booting, only if `CS_DEBUGGED` is
    set (else `brk #0xf00d` kills the app); otherwise run as now. Swipterm's `JIT/SwiptJIT.swift`
    shows the `csops` check. Then measure again with `bench/`.
@@ -79,16 +95,16 @@ Last updated: 2026-12-19, after merging the switch to SwiptermKit (0.4.0, build 
    (`LinuxRuntime.prepareJIT()`, only when `CS_DEBUGGED` is set, else `brk` kills the app); the
    increased-memory entitlement (Swipterm lifts the limit with a private call; use the official
    entitlement instead); then perhaps Ghostty as the terminal (libghostty-spm), which the owner liked.
-2. Owner: install 0.3.5, try the file viewer, then test what the report lists as not yet tested (an approved edit with
+3. Owner: try the file viewer, then test what the report lists as not yet tested (an approved edit with
    Face ID, undo, deletes, `diff`, a database).
-3. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
-4. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
+4. Delete the throwaway branch `ios27-crash` (the tap test and crash recorder); tapping works.
+5. Finish the Walk test's Linux part, which has never completed: it calls File-Bridge's MCP
    server from inside Linux, then runs `install-claude` and `claude --version`.
-5. Large files (report item 3): read part of a file over 200 MB by byte range, and list what is
+6. Large files (report item 3; `fb get` now fetches any size into Linux): read part of a file over 200 MB by byte range, and list what is
    inside a zip or .ipa without reading all of it.
-6. After each Claude Code or Codex update, or any "Illegal instruction": run
+7. After each Claude Code or Codex update, or any "Illegal instruction": run
    `tools/insncheck/check.sh` (Claude Code) or `check.sh @openai/codex/linux-arm64` on the PC.
-7. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
+8. Optional later: JIT through StikDebug (the emulator's JIT does not do the per-region
    preparation iOS 26+ needs, see "Research" below), more terminal keys, several shells.
 
 ## The owner
@@ -119,7 +135,8 @@ log. Agents reach it three ways:
    real Claude Code or Codex there and signs in with their own plan. Those agents reach the
    owner's places through the same MCP server on 127.0.0.1:8766.
 
-Four tools only, for every agent: `inspect`, `diff`, `patch`, `delete`.
+Nine tools, the same for every agent: `inspect`, `find`, `search`, `diff`, `patch`, `copy`, `move`, `mkdir`,
+`delete`. Keep the list short (about 10): agents choose worse from a long one. Agents in Linux also have `fb`.
 
 "Read any file": the app can open another app's data folder by bundle ID or any path. On a
 normal iPhone iOS refuses and the app says so. In the Simulator it works. Nothing in the app
@@ -131,6 +148,8 @@ tries to get around iOS. Picked folders work everywhere.
 |---|---|
 | `Core/Sources/FileBridgeCore` | Everything without screens. Builds and is tested on Linux too |
 | `Core/.../Gate.swift` | The gate: rules, approvals, copies, undo, log |
+| `Core/.../FileChanges.swift` | Copy, move, new folders and uploads: plan, approval, undo |
+| `Core/.../Args.swift`, `HandOver.swift`, `Tar.swift` | Arguments, `find` and `search`; files to and from Linux |
 | `Core/.../SafeFiles.swift` | File access that never follows links (openat with O_NOFOLLOW) |
 | `Core/.../Formats.swift` | Property lists, private-value masking, hidden-instruction detection |
 | `Core/.../Bridge.swift`, `HTTP.swift` | MCP server, pairing codes, the setup web page |
@@ -152,7 +171,8 @@ tries to get around iOS. Picked folders work everywhere.
 
 ## Building and checking
 
-- Core tests, anywhere with Swift 6: `swift test --package-path Core` (43 tests, all pass).
+- Core tests, anywhere with Swift 6: `swift test --package-path Core` (64 tests, all pass; the 3 for `fb` need busybox
+  and curl on PATH and run on Linux only).
   In `nix develop` on the Linux PC, Swift does not see Nix's sqlite headers ("'sqlite3.h' file
   not found"). Pass them on: `for f in $NIX_CFLAGS_COMPILE; do a+=(-Xcc $f); done; swift test
   --package-path Core "${a[@]}"`, and for the type-check set `CPATH` to the sqlite `include` folder.
@@ -225,6 +245,9 @@ tries to get around iOS. Picked folders work everywhere.
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-24, 0.5.0** (branch `file_access_test`): file tools with useful arguments, and `fb` to copy
+  files between places and Linux.
 
 - **2026-12-19, 0.4.0** (branch `swiptermkit`): Linux on SwiptermKit instead of iSH, after the
   owner's bench run on the phone. Disk made on the phone from Alpine; iSH, build.sh, patch.sh and
