@@ -109,8 +109,8 @@ Last updated: 2026-12-24, after redesigning the model in `site/` from the owner'
 1. **Owner: go through the redesigned model in `site/`** and say what to build in the app first. Suggested order:
    Review as the log with tasks, then the two sides with swipes, Files columns and filter bar, Settings, Access.
    Needed in Core first: a task name for each agent session, and the text before and after kept with each log
-   entry (now in the snapshots). Not checked yet: whether Claude Code's plan limits can be read from Linux; the
-   model shows made-up numbers for them. Cost for API keys can be worked out from each reply's `usage`.
+   entry (now in the snapshots). Claude Code's plan limits can be read (`/usage` sent as a prompt, and
+   `rate_limit_event` in its JSON output), not tried here; the model shows made-up numbers for them. Cost for API keys can be worked out from each reply's `usage`.
    **And try 0.5.0**, the new tools from Claude Code and `fb` in Linux. Then the second group of tools:
    one approval for a `patch` over several files, `zip`/`.ipa` contents, checksums and file details,
    deleting a folder. Later: pictures and PDFs, editing databases, undo for agents.
@@ -251,6 +251,18 @@ tries to get around iOS. Picked folders work everywhere.
   Free, Pro or Max plans. API keys only for the built-in chat. Running the real, unmodified
   Claude Code in Linux and signing in there is allowed.
   https://code.claude.com/docs/en/legal-and-compliance.md
+- **Chat on a Claude plan instead of an API key** (asked by the owner, researched 2026-12-24, nothing built):
+  - Using the plan's sign-in ourselves, as OpenCode did, is forbidden, and Anthropic has blocked it since January 2026.
+  - **Max and Ultra include $100 and $200 of API credit a month** (since October 2026; not Free or Pro). It works
+    with the chat as it is: link a Console organization under claude.ai, Settings, Billing, and use a key from it.
+    https://platform.claude.com/docs/en/about-claude/api-credits-for-subscribers
+  - The real Claude Code can run under our chat: `claude -p --input-format stream-json --output-format stream-json
+    --include-partial-messages --tools ""` with only the Bridge as MCP server, so the gate still decides everything.
+    This counts against plan limits. Never pass `--bare`: it ignores the plan's sign-in, and is due to become the default.
+    https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan
+  - For the owner's own phone that looks like ordinary use. For an app given to others it is unclear: a user may sign
+    in to the unmodified Claude Code, but products may not offer claude.ai login or plan limits without approval. Ask Anthropic first.
+  - Unknown until tried on the iPhone: how long `claude -p` takes to start, its memory, and two programs in Linux at once.
 - **ChatGPT**: "Sign in with ChatGPT" lets Plus and Pro users use their plan in other apps.
   The open-source flow (no client secret, `ext_agent_host_id` per install, callback on
   127.0.0.1) is implemented in `SignIn.swift` but has never been tried with a live account.
@@ -273,6 +285,8 @@ tries to get around iOS. Picked folders work everywhere.
   StikDebug needs on iOS 26 and later.
 
 ## Log
+
+- **2026-12-24**: researched running Chat on a Claude plan (see Research). Nothing built.
 
 - **2026-12-24**: `site/` redesigned from the owner's notes: Review as a log grouped by task, two sides with
   swipes, Settings, activity colours, file columns, usage in Chat. Checked in Chromium at phone, medium and
